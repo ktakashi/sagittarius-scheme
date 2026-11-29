@@ -28,6 +28,7 @@
 ;;;   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ;;;  
 
+#!nounbound
 (library (sagittarius threads)
     (export thread?
 	    make-thread
@@ -90,6 +91,8 @@
 	    ;; from Gauche
 	    with-locking-mutex with-recursive-locking-mutex
 
+	    with-lock			;; for convenience
+
 	    sys-nanosleep
 	    ;; clos
 	    <thread> <mutex> <condition-variable> <semaphore>
@@ -99,55 +102,60 @@
 	    (core conditions)
 	    (sagittarius)
 	    (sagittarius dynamic-module))
-  (load-dynamic-module "sagittarius--threads")
+(load-dynamic-module "sagittarius--threads")
 
-  ;; initialise condition
-  (initialize-builtin-condition &thread-exception &error thread)
-  (initialize-builtin-condition &join-timeout-exception &thread-exception)
-  (initialize-builtin-condition &abandoned-mutex-exception &thread-exception mutex)
-  (initialize-builtin-condition &terminated-thread-exception &thread-exception terminator)
-  (initialize-builtin-condition &uncaught-exception &thread-exception reason)
-  (initialize-builtin-condition &thread-interrupt-exception &thread-exception)
-  
-  (define-condition-accessor thead-exception-thread
-    &thread-exception &thread-exception-thread)
-  (define-condition-accessor abandoned-mutex-exception-mutex
-    &abandoned-mutex-exception &abandoned-mutex-exception-mutex)
-  (define-condition-accessor terminated-thread-exception-terminator
-    &terminated-thread-exception &terminated-thread-exception-terminator)
-  (define-condition-accessor uncaught-exception-reason
-    &uncaught-exception &uncaught-exception-reason)
+;; initialise condition
+(initialize-builtin-condition &thread-exception &error thread)
+(initialize-builtin-condition &join-timeout-exception &thread-exception)
+(initialize-builtin-condition &abandoned-mutex-exception &thread-exception mutex)
+(initialize-builtin-condition &terminated-thread-exception &thread-exception terminator)
+(initialize-builtin-condition &uncaught-exception &thread-exception reason)
+(initialize-builtin-condition &thread-interrupt-exception &thread-exception)
 
-  (define (make-thread thunk :optional (name (gensym "thread-")))
-    (%make-thread (lambda () (call/prompt thunk)) name))
-  
-  ;; NB: actually, we can make mutex recursively by default.
-  ;;     I'm not sure if it's a good proposal or not, so for now,
-  ;;     like this.
-  (define (mutex-lock-recursively! mutex)
-    (if (eq? (mutex-state mutex) (current-thread))
-	(let ((n (mutex-specific mutex)))
-	  (mutex-specific-set! mutex (+ n 1)))
-	(begin
-	  (mutex-lock! mutex)
-	  (mutex-specific-set! mutex 0))))
-  
-  (define (mutex-unlock-recursively! mutex :optional (cv #f) (timeout #f))
-    (let ((n (mutex-specific mutex)))
-      (if (= n 0)
-	  (mutex-unlock! mutex cv timeout)
-	  (mutex-specific-set! mutex (- n 1)))))
+(define-condition-accessor thead-exception-thread
+  &thread-exception &thread-exception-thread)
+(define-condition-accessor abandoned-mutex-exception-mutex
+  &abandoned-mutex-exception &abandoned-mutex-exception-mutex)
+(define-condition-accessor terminated-thread-exception-terminator
+  &terminated-thread-exception &terminated-thread-exception-terminator)
+(define-condition-accessor uncaught-exception-reason
+  &uncaught-exception &uncaught-exception-reason)
 
-  (define (with-locking-mutex mutex thunk)
-    (dynamic-wind
-	(lambda () (mutex-lock! mutex))
-	thunk
-	(lambda () (mutex-unlock! mutex))))
-  ;; hmmm...
-  (define (with-recursive-locking-mutex mutex thunk)
-    (dynamic-wind
-	(lambda () (mutex-lock-recursively! mutex))
-	thunk
-	(lambda () (mutex-unlock-recursively! mutex))))
+(define (make-thread thunk :optional (name (gensym "thread-")))
+  (%make-thread (lambda () (call/prompt thunk)) name))
+
+;; NB: actually, we can make mutex recursively by default.
+;;     I'm not sure if it's a good proposal or not, so for now,
+;;     like this.
+(define (mutex-lock-recursively! mutex)
+  (if (eq? (mutex-state mutex) (current-thread))
+      (let ((n (mutex-specific mutex)))
+	(mutex-specific-set! mutex (+ n 1)))
+      (begin
+	(mutex-lock! mutex)
+	(mutex-specific-set! mutex 0))))
+
+(define (mutex-unlock-recursively! mutex :optional (cv #f) (timeout #f))
+  (let ((n (mutex-specific mutex)))
+    (if (= n 0)
+	(mutex-unlock! mutex cv timeout)
+	(mutex-specific-set! mutex (- n 1)))))
+
+(define (with-locking-mutex mutex thunk)
+  (dynamic-wind
+      (lambda () (mutex-lock! mutex))
+      thunk
+      (lambda () (mutex-unlock! mutex))))
+;; hmmm...
+(define (with-recursive-locking-mutex mutex thunk)
+  (dynamic-wind
+      (lambda () (mutex-lock-recursively! mutex))
+      thunk
+      (lambda () (mutex-unlock-recursively! mutex))))
+
+(define-syntax with-lock
+  (syntax-rules ()
+    ((_ mutex body ...)
+     (with-locking-mutex mutex (lambda () body ...)))))
 
 )

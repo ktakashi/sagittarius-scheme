@@ -25,13 +25,8 @@
 
 #!nounbound
 (library (util concurrent internal)
-    (export with-lock parse-options milliseconds?)
+    (export parse-options milliseconds?)
     (import (rnrs) (sagittarius) (sagittarius threads))
-
-(define-syntax with-lock
-  (syntax-rules ()
-    ((_ mutex body ...)
-     (with-locking-mutex mutex (lambda () body ...)))))
 
 (define (milliseconds? value)
   (and (integer? value) (exact? value) (>= value 0)))
