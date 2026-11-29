@@ -46,8 +46,7 @@
             lifecycle-unsupported-operation?)
     (import (rnrs)
             (sagittarius)
-            (sagittarius threads)
-            (util concurrent internal))
+            (sagittarius threads))
 
 (define-condition-type &lifecycle-error &error
   make-lifecycle-error lifecycle-error?
@@ -230,11 +229,12 @@
 (define (lifecycle-start! (lifecycle lifecycle?)) (activate! lifecycle #t))
 (define (lifecycle-adopt! (lifecycle lifecycle?)) (activate! lifecycle #f))
 
-(define (lifecycle-wait (lifecycle lifecycle?) :key (timeout #f))
-  (unless (or (not timeout) (milliseconds? timeout))
+(define (lifecycle-wait (lifecycle lifecycle?)
+			:key ((timeout (or #f (and exact? integer?))) #f))
+  (when (and timeout (negative? timeout))
     (assertion-violation 'lifecycle-wait
-                         "timeout must be nonnegative integer milliseconds or #f"
-                         timeout))
+			 "timeout must be #f or non-negative exact integer"
+			 timeout))
   (let ((deadline (and timeout (+ (monotonic-microsecond) (* timeout 1000)))))
     (with-lock (lifecycle-lock lifecycle)
       (let loop ()

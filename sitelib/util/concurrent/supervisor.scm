@@ -40,7 +40,6 @@
     (import (rnrs)
             (sagittarius)
             (sagittarius threads)
-            (util concurrent internal)
             (util concurrent lifecycle)
             (util concurrent shared-queue))
 
@@ -97,21 +96,23 @@
 
 (define (make-child-spec id (factory procedure?)
                          :key (restart-policy 'permanent)
-                              (shutdown 5000) (metadata #f))
+                              ((shutdown (and exact? integer?)) 5000)
+			      (metadata #f))
   (unless (memq restart-policy '(permanent transient temporary))
     (assertion-violation 'make-child-spec "invalid restart policy" restart-policy))
-  (unless (milliseconds? shutdown)
+  (when (negative? shutdown)
     (assertion-violation 'make-child-spec
                          "shutdown must be nonnegative integer milliseconds"
                          shutdown))
   (%make-child-spec id factory restart-policy shutdown metadata))
 
 (define (make-supervisor (children list?)
-                         :key (strategy 'one-for-one) (max-restarts 5)
+                         :key (strategy 'one-for-one) 
+			      ((max-restarts (or #f (and exact? integer?))) 5)
                               (restart-window 60) (event-handler #f))
   (unless (memq strategy '(one-for-one one-for-all rest-for-one))
     (assertion-violation 'make-supervisor "invalid restart strategy" strategy))
-  (unless (milliseconds? max-restarts)
+  (when (and max-restarts (negative? max-restarts))
     (assertion-violation 'make-supervisor
                          "max-restarts must be a nonnegative exact integer"
                          max-restarts))

@@ -61,7 +61,6 @@
 	    (sagittarius)
 	    (srfi :39 parameters)
 	    (util concurrent shared-queue)
-	    (only (util concurrent internal) with-lock)
 	    (prefix (util concurrent lifecycle) lifecycle:)
 	    (prefix (util concurrent supervisor) supervision:))
 

@@ -34,7 +34,6 @@
     (import (rnrs)
             (sagittarius)
             (sagittarius threads)
-            (util concurrent internal)
             (util concurrent lifecycle))
 
 (define-record-type (component %make-component component?)

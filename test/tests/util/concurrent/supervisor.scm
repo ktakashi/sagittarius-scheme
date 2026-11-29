@@ -31,7 +31,6 @@
         (rnrs mutable-pairs)
         (sagittarius)
         (sagittarius threads)
-        (util concurrent internal)
         (util concurrent lifecycle)
         (util concurrent supervisor)
         (util concurrent shared-queue)
