@@ -783,11 +783,15 @@ call them channel. The following is a simple bank account example using actor.
 
 Returns #t if the given _obj_ is an actor, otherwise #f.
 
-###### [!Function] `make-shared-queue-channel-actor`  _task_
-###### [!Function] `make-shared-priority-queue-channel-actor`  _task_ _compare_
+###### [!Function] `make-shared-queue-channel-actor`  _task_ _:optional_ _start?_
+###### [!Function] `make-shared-priority-queue-channel-actor`  _task_ _compare_ _:optional_ _start?_
 
 Creates actors with shared-queue or shared-priority-queue as underlying
 channel implementation, respectively.
+
+The positional _start?_ argument defaults to `#t`. Pass `#f` when a lifecycle
+or supervisor should start the actor. This existing actor argument remains
+positional; the new lifecycle and supervision APIs use keyword options.
 
 If the `make-shared-priority-queue-channel-actor` is used, then the
 _compare_ must be a procedure which takes 2 arguments and returns the
@@ -844,6 +848,335 @@ Terminates the given _actor_.
 NOTE: This operation is not safe. It is users' responsibility to release
 resource if it's needed.
 
+### [§3] Generic lifecycle
+
+###### [!Library] `(util concurrent lifecycle)`
+
+Manages a single component execution without knowing its component model.
+Lifecycle states, immutable outcomes, and completion notification are independent
+of actors and supervision. The implementation uses Sagittarius synchronization
+and monotonic time facilities.
+
+###### [!Function] `lifecycle?` _obj_
+###### [!Function] `lifecycle-state` _lifecycle_
+###### [!Function] `lifecycle-outcome` _lifecycle_
+
+`<lifecycle>` and `<lifecycle-outcome>` are opaque record types.
+`lifecycle-state` returns `new`, `starting`, `running`, `stopping`, or
+`terminated`. The state and termination reason are separate: every completed
+execution is `terminated`, whether it succeeded or failed.
+
+`lifecycle-outcome` returns the immutable final outcome, or `#f` before completion.
+The first valid completion report wins; later reports cannot overwrite it.
+
+###### [!Function] `lifecycle-outcome?` _obj_
+###### [!Function] `lifecycle-outcome-reason` _outcome_
+###### [!Function] `lifecycle-outcome-exception` _outcome_
+###### [!Function] `lifecycle-outcome-result` _outcome_
+###### [!Function] `lifecycle-outcome-timestamp` _outcome_
+
+Reasons are `normal`, `exception`, `shutdown`, `killed`, and `start-failed`.
+The exception is the original raised value when available; it need not be a
+condition, and conditions may contain runtime stack information. Result defaults
+to `#f` when unavailable. Timestamps are exact monotonic microseconds at outcome
+publication, not calendar timestamps.
+
+###### [!Function] `lifecycle-start!` _lifecycle_
+###### [!Function] `lifecycle-terminate!` _lifecycle_
+###### [!Function] `lifecycle-kill!` _lifecycle_
+
+These operations return the lifecycle. Starting transitions `new` through
+`starting` to `running`, unless completion has already occurred. A start error
+publishes `start-failed` and re-raises the original error. An already-started or
+terminated lifecycle cannot start again: a restart requires a new execution and
+lifecycle.
+
+Termination requests transition to `stopping`; only observed completion produces
+`terminated`. Graceful and forceful termination are optional capabilities.
+An unavailable capability raises `&lifecycle-unsupported-operation` without
+changing the state. Repeated successful requests are idempotent, and requests
+on a terminated lifecycle are no-ops. Requests during `starting` raise
+`&lifecycle-state-error`; adapter operations are serialized and must return
+promptly. A failed request surfaces its error without inventing an outcome.
+
+###### [!Function] `lifecycle-wait` _lifecycle_ _:keyword_ _timeout_
+
+Waits for completion and returns the final outcome. `:timeout` is nonnegative
+exact integer milliseconds, or `#f` for an indefinite wait (default).
+`0` performs a nonblocking check. Timeout returns `#f` without changing state.
+Multiple waiters and repeated waits receive the same outcome object.
+
+###### [!Function] `lifecycle-watch!` _lifecycle_ _callback_
+###### [!Function] `lifecycle-unwatch!` _lifecycle_ _token_
+
+Registers a `(lambda (lifecycle outcome) ...)` completion callback and returns
+an opaque token. Before-completion registrations are notified in registration
+order, exactly once unless cancelled. After-completion registration invokes
+the callback with the existing outcome before returning.
+
+`lifecycle-unwatch!` returns `#t` when it cancels a callback that has not begun,
+and `#f` when that callback already began, completed, or was cancelled. Tokens
+from another lifecycle are invalid.
+
+Waiters are signalled before callbacks run. Callbacks execute synchronously
+on the reporting or registering thread, outside lifecycle locks, and must return
+promptly. Exceptions are reported to the error port without suppressing other
+notifications. Waiting does not wait for callback execution to finish.
+
+#### [§4] Adapter construction
+
+###### [!Function] `make-lifecycle` _start_ _observe_ _:keyword_ _terminate_ _kill_ _execution-key_ _started?_
+###### [!Function] `lifecycle-adopt!` _lifecycle_
+###### [!Function] `lifecycle-execution-key` _lifecycle_
+
+These lower-level operations are for adapter implementors. Ordinary consumers
+use the lifecycle operations above.
+
+- _start_: Zero-argument component startup procedure.
+- _observe_: Procedure receiving a completion reporter. It installs completion
+  observation before startup and must replay completion when wrapping an
+  execution that already ended. It returns `#f` or a zero-argument subscription
+  cleanup procedure, called once after completion notifications.
+- `:terminate`, `:kill`: Zero-argument request procedures, or `#f` (defaults)
+  for unsupported capabilities. They must arrange eventual completion reporting.
+- `:execution-key`: Stable, opaque identity of the underlying execution,
+  compared by `eq?`; defaults to a fresh identity. Rewrapping the same execution
+  must reuse its identity. A new component execution must have a new identity.
+  Do not use the supervisor's child ID, which remains stable across restarts.
+- `:started?`: Boolean, default `#f`. `#t` adopts an already-started execution
+  without calling _start_.
+
+The reporter has the signature `(report reason :exception value :result value)`.
+It returns `#t` for the first terminal report and `#f` for subsequent reports.
+Adapters must release execution resources before reporting completion and must
+clean up partially created resources before raising an adapter error.
+
+`lifecycle-adopt!` performs the same observation-only activation as `:started? #t`.
+The record type is unsealed for record-based adapters: its inherited constructor
+protocol accepts five positional values, _start_, _observe_, _terminate_,
+_kill_, and _execution-key_. Construct the derived record before adopting it;
+never manipulate inherited state fields.
+
+`&lifecycle-error` extends `&error` and carries an operation, available through
+`lifecycle-error-operation`. Its subtypes are `&lifecycle-state-error`, with
+`lifecycle-state-error-state`, and `&lifecycle-unsupported-operation`. Their
+predicates and constructors are exported for adapter use and recovery.
+
+### [§3] Generic supervision
+
+###### [!Library] `(util concurrent supervisor)`
+
+Supervises lifecycle instances only. A private serialized controller processes
+completion notifications, not periodic child-state polling. Actor, thread, or
+process-specific component operations are not required.
+
+###### [!Function] `make-child-spec` _id_ _lifecycle-factory_ _:keyword_ _restart-policy_ _shutdown_ _metadata_
+
+Creates an immutable child specification.
+
+- _id_: Stable identifier compared by `equal?`, unique within the supervisor.
+  Identifiers must not be mutated.
+- _lifecycle-factory_: Zero-argument thunk producing a fresh component and
+  lifecycle for every invocation. `new`, `running`, and already-`terminated`
+  executions are accepted; startup or shutdown already in progress is rejected.
+  Factories must return promptly and clean up resources they create but do not
+  successfully return.
+- `:restart-policy`: `permanent` (default) triggers recovery after any exit;
+  `transient` triggers only after `exception`, `killed`, or `start-failed`;
+  `temporary` never triggers automatic recovery or automatic recreation.
+- `:shutdown`: Nonnegative exact integer grace-period milliseconds, default `5000`.
+- `:metadata`: Application-defined value, default `#f`.
+
+The record type `<child-spec>`, its predicate, and `child-spec-id`,
+`child-spec-factory`, `child-spec-restart-policy`, `child-spec-shutdown`, and
+`child-spec-metadata` are available for adapter and configuration use.
+
+###### [!Function] `make-supervisor` _children_ _:keyword_ _strategy_ _max-restarts_ _restart-window_ _event-handler_
+
+Creates a stopped supervisor from an ordered proper list of child specifications.
+No execution is started by construction.
+
+- `:strategy`: `one-for-one` (default), `one-for-all`, or `rest-for-one`.
+- `:max-restarts`: Nonnegative exact integer, default `5`. Initial factory
+  invocations are free; every later factory invocation consumes one attempt,
+  including failed factories and manual restarts.
+- `:restart-window`: Finite positive seconds, default `60`. Attempts in
+  `(now - window, now]` count globally, using monotonic time.
+- `:event-handler`: Single-argument event callback, or `#f` (default).
+
+Required arguments are positional and options are `:keyword value` pairs.
+Unknown or duplicate keywords, invalid values, and duplicate IDs raise `&assertion`.
+
+#### [§4] Strategies and restart intensity
+
+Policies decide whether an exit triggers recovery. `one-for-one` replaces that
+child alone. `one-for-all` recovers the entire ordered group; `rest-for-one`
+recovers the failed child and the suffix after it in specification order.
+Manual restarts do not reorder that specification order.
+
+For grouped recovery, enabled members are retired in reverse order before
+eligible replacements start in forward order. Non-temporary enabled siblings,
+including transient siblings, participate in group recovery. Temporary members
+are retired but never automatically recreated. Manually stopped children remain
+disabled and are excluded. Simultaneous pending failures are coalesced so that
+overlapping groups do not duplicate replacements.
+
+A group is checked against the remaining restart budget before live siblings
+are retired. Attempts are recorded when replacement factories are actually
+invoked, not before shutdown waits. Independent `one-for-one` failures are
+admitted individually.
+
+Exhaustion emits `restart-limit-exceeded` once and disables further restarts
+until a complete supervisor shutdown/start cycle. Unaffected live children
+continue running. A group that cannot retire an old execution emits
+`supervisor-restart-failed`, disables restarts, and records the failure without
+starting overlapping replacements.
+
+###### [!Function] `supervisor-start!` _supervisor_
+###### [!Function] `supervisor-shutdown!` _supervisor_
+###### [!Function] `supervisor-running?` _supervisor_
+
+Start waits for initial attempts in specification order; retries are asynchronous.
+Start on a running supervisor is idempotent. After complete shutdown, a new cycle
+uses fresh executions and retains increasing child generations.
+
+Shutdown closes restart admission immediately and retires children in reverse
+order. It requests graceful termination when supported, waits each configured
+grace period, then requests forceful termination if necessary. Unsupported grace
+does not invent a shutdown request: the child still gets its bounded completion
+wait. After force, completion is bounded by the greater of `1000` milliseconds
+and the child's configured grace period.
+
+Unavailable force, a non-completing kill, or another shutdown error raises
+`&supervisor-shutdown-error`. `supervisor-shutdown-error-failures` returns an
+association list of child IDs and original failures. Remaining executions stay
+available for external recovery; finish them and retry shutdown to join the
+helper threads. No restart work is accepted during this incomplete shutdown.
+
+Both successful operations return the supervisor. `supervisor-running?` means
+the controller is admitting normal work, including after intensity exhaustion;
+it does not imply every child is alive. It is false during shutdown.
+
+###### [!Function] `supervisor-children` _supervisor_
+###### [!Function] `supervisor-child-status` _supervisor_ _child-id_
+###### [!Function] `supervisor-child-ref` _supervisor_ _child-id_
+
+Inspection returns detached association-list snapshots in specification order.
+Child states are `stopped`, `starting`, `running`, `restarting`, `stopping`, or
+`failed`. `supervisor-child-ref` returns the currently owned lifecycle, including
+an unfinished shutdown, or `#f` after retirement or a rejected factory.
+Unknown IDs raise `&assertion`.
+
+Snapshots contain `id`, `state`, `lifecycle`, `generation`, `restart-policy`,
+`shutdown`, `metadata`, `outcome`, `exit-reason`, `exception`, `result`, `forced?`,
+`shutdown-failed?`, `shutdown-error`, `restart-enabled?`, and `restart-error`.
+Generation increments for every accepted new lifecycle, even if its startup
+fails. Invalid factory results and reused executions do not increment it.
+
+Outcome and diagnostic fields describe the latest processed completion or
+failure and remain available across successful restarts. Supervised retirement
+uses logical `exit-reason` `shutdown`, while `outcome` preserves the actual
+immutable reason (`normal`, `exception`, or `killed`, for example). Snapshot
+containers are copies; lifecycle references and application values are not
+deep-copied. Inspection describes the controller's last processed state, not a
+liveness guarantee.
+
+###### [!Function] `supervisor-stop-child!` _supervisor_ _child-id_
+###### [!Function] `supervisor-restart-child!` _supervisor_ _child-id_
+
+Manual control requires a running supervisor and returns a child snapshot.
+Stop uses the child's policy and disables automatic recovery for that child.
+Restart retires only that child, creates a fresh lifecycle, and reenables its
+policy. Manual control is independent of the automatic grouping strategy.
+A budget rejection raises `&assertion` without retiring the live child.
+An admitted restart racing with shutdown may leave the child stopped.
+
+Child factories and adapter actions run on the controller. They may inspect
+supervision but cannot synchronously invoke its control operations. Invoke
+shutdown and child control externally, not from an execution being awaited.
+
+#### [§4] Supervision events
+
+Events are detached association lists with `type`, `supervisor-id`, `child-id`,
+`generation`, `timestamp`, `exit-reason`, `exception`, `outcome`, `result`,
+`forced?`, and `metadata`. Supervisor-only events have `child-id` and
+`generation` `#f`. Timestamps are exact monotonic microseconds.
+
+Types include `supervisor-starting`, `supervisor-started`,
+`supervisor-shutting-down`, `supervisor-shutdown`, `supervisor-failed`,
+`supervisor-restart-failed`, `child-starting`, `child-started`, `child-exited`,
+`child-failed`, `child-restarting`, `child-restart-failed`,
+`restart-limit-exceeded`, `child-stopping`, `child-stopped`, and
+`child-shutdown-failed`. Generation and private attempt tokens reject stale
+completion reports.
+
+Callbacks run in order on an independent dispatcher. Exceptions are reported
+to the error port and slow callbacks cannot stall the controller. Complete
+shutdown gives the dispatcher 100 milliseconds to drain events, then cancels
+it and pending callbacks. A dispatcher that itself invokes shutdown exits
+after that callback returns. Callbacks must be safe to cancel; delivery is
+best-effort.
+
+### [§3] Actor lifecycle and supervision integration
+
+The existing `(util concurrent actor)` library provides the actor adapter and
+actor-prefixed supervision facade. The native runtime and messaging operations
+remain unchanged; there is no separate actor restart engine or nested actor
+lifecycle/supervisor library.
+
+###### [!Function] `make-actor-lifecycle` _actor_
+
+Returns an opaque lifecycle adapter for an existing actor. A deferred actor
+starts through `lifecycle-start!`; an already-started or completed actor is
+adopted and observed. Native exceptions and normal/killed outcomes are preserved.
+The actor runtime does not expose its task result, so outcome result is `#f`.
+
+Actors have no protocol-independent graceful termination capability:
+`lifecycle-terminate!` raises `&lifecycle-unsupported-operation` while active.
+Finish through the application's own protocol when graceful completion is
+needed. `lifecycle-kill!` delegates to native forced termination, which does not
+guarantee application resource cleanup. No control message is injected into
+application channels.
+
+###### [!Function] `make-actor-child-spec` _id_ _actor-factory_ _:keyword_ _restart-policy_ _shutdown_ _metadata_
+###### [!Function] `make-actor-supervisor` _children_ _:keyword_ _strategy_ _max-restarts_ _restart-window_ _event-handler_
+
+`make-actor-child-spec` returns a generic child specification that adapts every
+fresh actor returned by its zero-argument factory. It can also be passed to
+the generic supervisor. Rewrapping a previously used actor does not make it a
+fresh execution.
+
+The actor supervisor delegates all lifecycle and restart decisions to the
+generic supervisor. Its options, policies, strategies, errors, and event
+semantics are the same.
+
+###### [!Function] `actor-supervisor-start!` _supervisor_
+###### [!Function] `actor-supervisor-shutdown!` _supervisor_
+###### [!Function] `actor-supervisor-running?` _supervisor_
+###### [!Function] `actor-supervisor-children` _supervisor_
+###### [!Function] `actor-supervisor-child-ref` _supervisor_ _child-id_
+###### [!Function] `actor-supervisor-child-status` _supervisor_ _child-id_
+###### [!Function] `actor-supervisor-restart-child!` _supervisor_ _child-id_
+###### [!Function] `actor-supervisor-stop-child!` _supervisor_ _child-id_
+
+Actor inspection replaces the snapshot's `lifecycle` key with `actor`, and
+`actor-supervisor-child-ref` returns the native actor. Other snapshot fields
+and control-operation return conventions match the generic API.
+
+#### [§4] Examples and message delivery
+
+* @[-[Actor recovery and restart-limit exhaustion](../../example/concurrent/actor-supervision.scm)]
+* @[-[Direct actor lifecycle management](../../example/concurrent/actor-lifecycle.scm)]
+* @[-[Supervising different component models](../../example/concurrent/mixed-supervision.scm)]
+
+Replacement actors have fresh channels unless the application deliberately
+shares channels. Old references are not redirected and queued messages are not
+automatically replayed. Lifecycle completion notification is local to one
+execution; neither lifecycle nor supervision guarantees **exactly-once message
+processing**, persistence, acknowledgements, or deduplication. Applications
+remain responsible for durability and idempotency.
+
+### [§3] Completable futures
 
 ###### [!Library] `(util concurrent completable-future)` 
 

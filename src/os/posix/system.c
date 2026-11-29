@@ -85,6 +85,7 @@
 #include <mach/mach_init.h>
 #include <mach/thread_act.h>
 #include <mach/mach_port.h>
+#include <mach/mach_time.h>
 #endif
 
 #define LIBSAGITTARIUS_BODY
@@ -195,6 +196,29 @@ int Sg_GetTimeOfDay(unsigned long *sec, unsigned long *usec)
      gettimeofday. Do we still need this? */
   *sec = (unsigned long)time(NULL);
   *usec = 0;
+  return 0;
+#endif
+}
+
+uint64_t Sg_GetMonotonicMicrosecond(void)
+{
+#if defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC)
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0) {
+    Sg_SystemError(errno, UC("clock_gettime(CLOCK_MONOTONIC) failed"));
+  }
+  return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)ts.tv_nsec / 1000;
+#elif defined(__APPLE__)
+  mach_timebase_info_data_t timebase;
+  if (mach_timebase_info(&timebase) != KERN_SUCCESS) {
+    Sg_Error(UC("mach_timebase_info failed"));
+  }
+  return (uint64_t)((long double)mach_absolute_time() * timebase.numer
+                    / timebase.denom / 1000.0L);
+#else
+  Sg_ImplementationRestrictionViolation(
+    SG_INTERN("monotonic-microsecond"),
+    SG_MAKE_STRING("monotonic clock is unavailable"), SG_NIL);
   return 0;
 #endif
 }

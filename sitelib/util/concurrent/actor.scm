@@ -47,12 +47,23 @@
 	    make-shared-priority-queue-channel
 
 	    *actor-thread-name-factory*
+	    make-actor-lifecycle
+	    make-actor-child-spec
+	    make-actor-supervisor actor-supervisor?
+	    (rename (actor-supervisor <actor-supervisor>))
+	    actor-supervisor-start! actor-supervisor-shutdown!
+	    actor-supervisor-running? actor-supervisor-children
+	    actor-supervisor-child-ref actor-supervisor-child-status
+	    actor-supervisor-restart-child! actor-supervisor-stop-child!
 	    )
     (import (rnrs)
 	    (sagittarius threads) ;; need thread-interrrupt!
 	    (sagittarius)
 	    (srfi :39 parameters)
-	    (util concurrent shared-queue))
+	    (util concurrent shared-queue)
+	    (only (util concurrent internal) with-lock)
+	    (prefix (util concurrent lifecycle) lifecycle:)
+	    (prefix (util concurrent supervisor) supervision:))
 
 (define *actor-thread-name-factory* 
   (make-parameter (lambda () (gensym "actor-thread-"))))
@@ -128,6 +139,150 @@
 (define (make-shared-priority-queue-channel-actor task compare . opt)
   (define (make-channel) (make-shared-priority-queue-channel compare))
   (apply make-actor task make-channel make-channel opt))
+
+(define actor-execution-keys (make-weak-eq-hashtable :weakness 'key))
+(define actor-execution-lock (make-mutex))
+(define actor-lifecycle-timeout (gensym "actor-lifecycle-timeout-"))
+
+(define (actor-execution-key actor)
+  (with-lock actor-execution-lock
+    (or (weak-hashtable-ref actor-execution-keys actor #f)
+        (let ((key (gensym "actor-execution-")))
+          (weak-hashtable-set! actor-execution-keys actor key)
+          key))))
+
+(define (actor-exit (actor actor?) timeout)
+  (guard (e ((terminated-thread-exception? e) (values #t 'killed #f))
+            ((uncaught-exception? e)
+             (values #t 'exception (uncaught-exception-reason e))))
+    (if (eq? (actor-wait! actor timeout actor-lifecycle-timeout)
+             actor-lifecycle-timeout)
+        (values #f #f #f)
+        (values #t 'normal #f))))
+
+(define-record-type (actor-lifecycle %make-actor-lifecycle actor-lifecycle?)
+  (parent lifecycle:<lifecycle>)
+  (opaque #t)
+  (fields actor)
+  (protocol
+   (lambda (p)
+     (lambda (actor)
+       (let ((report #f))
+         (define (start)
+           (unless (eq? (actor-state actor) 'created)
+             (raise
+              (condition
+               (lifecycle:make-lifecycle-state-error
+                'start (if (actor-running? actor) 'running 'terminated))
+               (make-who-condition 'make-actor-lifecycle)
+               (make-message-condition "underlying actor has already started"))))
+           (actor-start! actor))
+         (define (observe callback)
+           (set! report callback)
+           (let* ((lock (make-mutex))
+                  (phase 'waiting)
+                  (monitor
+                   (make-thread
+                    (lambda ()
+                      (let-values (((done? reason exception) (actor-exit actor #f)))
+                        (when (with-lock lock
+                                (and (eq? phase 'waiting)
+                                     (begin (set! phase 'notifying) #t)))
+                          (dynamic-wind
+                              (lambda () #t)
+                              (lambda () (callback reason :exception exception))
+                              (lambda () (with-lock lock (set! phase 'done)))))))
+                    (gensym "actor-lifecycle-monitor-"))))
+             (thread-start! monitor)
+             (lambda ()
+               (when (with-lock lock
+                       (and (eq? phase 'waiting)
+                            (begin (set! phase 'cancelled) #t)))
+                 (thread-terminate! monitor)
+                 (unless (eq? monitor (current-thread))
+                   (guard (e ((terminated-thread-exception? e) #t))
+                     (thread-join! monitor)))))))
+         (define (kill)
+           (let-values (((done? reason exception) (actor-exit actor 0)))
+             (if done?
+                 (report reason :exception exception)
+                 (let ((created? (eq? (actor-state actor) 'created)))
+                   (actor-terminate! actor)
+                   (let-values (((done? reason exception) (actor-exit actor #f)))
+                     (report (if created? 'killed reason) :exception exception))))))
+         ;; Actors have no protocol-independent graceful termination operation.
+         ((p start observe #f kill (actor-execution-key actor)) actor))))))
+
+(define (make-actor-lifecycle (actor actor?))
+  (let ((lifecycle (%make-actor-lifecycle actor)))
+    (unless (eq? (actor-state actor) 'created)
+      (lifecycle:lifecycle-adopt! lifecycle))
+    lifecycle))
+
+(define (make-actor-child-spec id (factory procedure?) . options)
+  (apply supervision:make-child-spec id
+         (lambda () (make-actor-lifecycle (factory)))
+         options))
+
+(define-record-type (actor-supervisor %make-actor-supervisor actor-supervisor?)
+  (opaque #t)
+  (fields backend))
+
+(define (make-actor-supervisor (children list?) . options)
+  (unless (for-all supervision:child-spec? children)
+    (assertion-violation 'make-actor-supervisor "actor child specifications required"
+                         children))
+  (%make-actor-supervisor
+   (apply
+    supervision:make-supervisor
+    (map
+     (lambda (spec)
+       (supervision:make-child-spec
+        (supervision:child-spec-id spec)
+        (lambda ()
+          (let ((lifecycle ((supervision:child-spec-factory spec))))
+            (unless (actor-lifecycle? lifecycle)
+              (assertion-violation 'make-actor-supervisor
+                                   "child factory did not return an actor lifecycle"
+                                   (supervision:child-spec-id spec)))
+            lifecycle))
+        :restart-policy (supervision:child-spec-restart-policy spec)
+        :shutdown (supervision:child-spec-shutdown spec)
+        :metadata (supervision:child-spec-metadata spec)))
+     children)
+    options)))
+
+(define (actor-snapshot snapshot)
+  (map (lambda (entry)
+         (if (eq? (car entry) 'lifecycle)
+             (cons 'actor (and (cdr entry) (actor-lifecycle-actor (cdr entry))))
+             (cons (car entry) (cdr entry))))
+       snapshot))
+
+(define (actor-supervisor-start! (supervisor actor-supervisor?))
+  (supervision:supervisor-start! (actor-supervisor-backend supervisor))
+  supervisor)
+(define (actor-supervisor-shutdown! (supervisor actor-supervisor?))
+  (supervision:supervisor-shutdown! (actor-supervisor-backend supervisor))
+  supervisor)
+(define (actor-supervisor-running? (supervisor actor-supervisor?))
+  (supervision:supervisor-running? (actor-supervisor-backend supervisor)))
+(define (actor-supervisor-children (supervisor actor-supervisor?))
+  (map actor-snapshot
+       (supervision:supervisor-children (actor-supervisor-backend supervisor))))
+(define (actor-supervisor-child-ref (supervisor actor-supervisor?) id)
+  (let ((lifecycle
+         (supervision:supervisor-child-ref (actor-supervisor-backend supervisor) id)))
+    (and lifecycle (actor-lifecycle-actor lifecycle))))
+(define (actor-supervisor-child-status (supervisor actor-supervisor?) id)
+  (actor-snapshot
+   (supervision:supervisor-child-status (actor-supervisor-backend supervisor) id)))
+(define (actor-supervisor-stop-child! (supervisor actor-supervisor?) id)
+  (actor-snapshot
+   (supervision:supervisor-stop-child! (actor-supervisor-backend supervisor) id)))
+(define (actor-supervisor-restart-child! (supervisor actor-supervisor?) id)
+  (actor-snapshot
+   (supervision:supervisor-restart-child! (actor-supervisor-backend supervisor) id)))
 
 )
 

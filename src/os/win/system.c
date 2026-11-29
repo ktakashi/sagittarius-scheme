@@ -78,6 +78,23 @@ int Sg_GetTimeOfDay(unsigned long *sec, unsigned long *nsec)
   return 0;
 }
 
+uint64_t Sg_GetMonotonicMicrosecond(void)
+{
+  LARGE_INTEGER counter, frequency;
+  uint64_t ticks, rate;
+  if (!QueryPerformanceFrequency(&frequency) ||
+      !QueryPerformanceCounter(&counter)) {
+    Sg_SystemError(GetLastError(), UC("QueryPerformanceCounter failed"));
+  }
+  if (frequency.QuadPart <= 0) {
+    Sg_Error(UC("invalid monotonic clock frequency"));
+  }
+  ticks = (uint64_t)counter.QuadPart;
+  rate = (uint64_t)frequency.QuadPart;
+  return (ticks / rate) * 1000000ULL
+    + (uint64_t)((long double)(ticks % rate) * 1000000.0L / rate);
+}
+
 void Sg_YieldCPU()
 {
   /* 
