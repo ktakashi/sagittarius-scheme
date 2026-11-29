@@ -25,22 +25,10 @@
 
 #!nounbound
 (library (util concurrent internal)
-    (export parse-options milliseconds?)
+    (export milliseconds?)
     (import (rnrs) (sagittarius) (sagittarius threads))
 
 (define (milliseconds? value)
   (and (integer? value) (exact? value) (>= value 0)))
 
-(define (parse-options who options defaults)
-  (let loop ((options options) (seen '()) (result defaults))
-    (cond ((null? options) result)
-          ((or (not (keyword? (car options))) (null? (cdr options)))
-           (assertion-violation who "expected :keyword value" options))
-          ((not (assq (car options) defaults))
-           (assertion-violation who "unknown keyword" (car options)))
-          ((memq (car options) seen)
-           (assertion-violation who "duplicate keyword" (car options)))
-          (else
-           (loop (cddr options) (cons (car options) seen)
-                 (cons (cons (car options) (cadr options)) result))))))
 )

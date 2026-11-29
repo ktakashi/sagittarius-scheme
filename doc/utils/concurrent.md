@@ -1005,7 +1005,7 @@ No execution is started by construction.
 - `:event-handler`: Single-argument event callback, or `#f` (default).
 
 Required arguments are positional and options are `:keyword value` pairs.
-Unknown or duplicate keywords, invalid values, and duplicate IDs raise `&assertion`.
+Unknown keywords, invalid values, and duplicate IDs raise `&assertion`.
 
 #### [§4] Strategies and restart intensity
 

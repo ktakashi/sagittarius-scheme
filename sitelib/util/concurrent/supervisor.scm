@@ -95,57 +95,52 @@
 (define stop-events (gensym "supervisor-events-stop-"))
 (define timeout-marker (gensym "supervisor-timeout-"))
 
-(define (make-child-spec id (factory procedure?) . options)
-  (let* ((options (parse-options 'make-child-spec options
-                                '((:restart-policy . permanent)
-                                  (:shutdown . 5000) (:metadata . #f))))
-         (policy (cdr (assq :restart-policy options)))
-         (shutdown (cdr (assq :shutdown options))))
-    (unless (memq policy '(permanent transient temporary))
-      (assertion-violation 'make-child-spec "invalid restart policy" policy))
-    (unless (milliseconds? shutdown)
-      (assertion-violation 'make-child-spec
-                           "shutdown must be nonnegative integer milliseconds"
-                           shutdown))
-    (%make-child-spec id factory policy shutdown (cdr (assq :metadata options)))))
+(define (make-child-spec id (factory procedure?)
+                         :key (restart-policy 'permanent)
+                              (shutdown 5000) (metadata #f))
+  (unless (memq restart-policy '(permanent transient temporary))
+    (assertion-violation 'make-child-spec "invalid restart policy" restart-policy))
+  (unless (milliseconds? shutdown)
+    (assertion-violation 'make-child-spec
+                         "shutdown must be nonnegative integer milliseconds"
+                         shutdown))
+  (%make-child-spec id factory restart-policy shutdown metadata))
 
-(define (make-supervisor (children list?) . options)
-  (let* ((options (parse-options 'make-supervisor options
-                                '((:strategy . one-for-one) (:max-restarts . 5)
-                                  (:restart-window . 60) (:event-handler . #f))))
-         (strategy (cdr (assq :strategy options)))
-         (maximum (cdr (assq :max-restarts options)))
-         (window (cdr (assq :restart-window options)))
-         (handler (cdr (assq :event-handler options))))
-    (unless (memq strategy '(one-for-one one-for-all rest-for-one))
-      (assertion-violation 'make-supervisor "invalid restart strategy" strategy))
-    (unless (milliseconds? maximum)
-      (assertion-violation 'make-supervisor
-                           "max-restarts must be a nonnegative exact integer" maximum))
-    (unless (and (real? window) (finite? window) (positive? window))
-      (assertion-violation 'make-supervisor
-                           "restart-window must be finite positive seconds" window))
-    (unless (or (not handler) (procedure? handler))
-      (assertion-violation 'make-supervisor
-                           "event-handler must be a procedure or #f" handler))
-    (let loop ((children children) (ids '()))
-      (unless (null? children)
-        (unless (child-spec? (car children))
-          (assertion-violation 'make-supervisor "child specification required"
-                               (car children)))
-        (let ((id (child-spec-id (car children))))
-          (when (member id ids)
-            (assertion-violation 'make-supervisor "duplicate child ID" id))
-          (loop (cdr children) (cons id ids)))))
-    (%make-supervisor
-     (gensym "supervisor-")
-     (map (lambda (spec)
-            (make-supervised-child spec 'stopped #f #f 0 (gensym) #t
-                                   'initial #f #f #f #f #f #f))
-          children)
-     strategy maximum (* (exact window) 1000000) handler
-     (make-mutex) (make-mutex) (make-weak-eq-hashtable :weakness 'key)
-     'stopped #f #f #f #f '() #t '() #f #f #f #f #f)))
+(define (make-supervisor (children list?)
+                         :key (strategy 'one-for-one) (max-restarts 5)
+                              (restart-window 60) (event-handler #f))
+  (unless (memq strategy '(one-for-one one-for-all rest-for-one))
+    (assertion-violation 'make-supervisor "invalid restart strategy" strategy))
+  (unless (milliseconds? max-restarts)
+    (assertion-violation 'make-supervisor
+                         "max-restarts must be a nonnegative exact integer"
+                         max-restarts))
+  (unless (and (real? restart-window) (finite? restart-window)
+               (positive? restart-window))
+    (assertion-violation 'make-supervisor
+                         "restart-window must be finite positive seconds"
+                         restart-window))
+  (unless (or (not event-handler) (procedure? event-handler))
+    (assertion-violation 'make-supervisor
+                         "event-handler must be a procedure or #f" event-handler))
+  (let loop ((children children) (ids '()))
+    (unless (null? children)
+      (unless (child-spec? (car children))
+        (assertion-violation 'make-supervisor "child specification required"
+                             (car children)))
+      (let ((id (child-spec-id (car children))))
+        (when (member id ids)
+          (assertion-violation 'make-supervisor "duplicate child ID" id))
+        (loop (cdr children) (cons id ids)))))
+  (%make-supervisor
+   (gensym "supervisor-")
+   (map (lambda (spec)
+          (make-supervised-child spec 'stopped #f #f 0 (gensym) #t
+                                 'initial #f #f #f #f #f #f))
+        children)
+   strategy max-restarts (* (exact restart-window) 1000000) event-handler
+   (make-mutex) (make-mutex) (make-weak-eq-hashtable :weakness 'key)
+   'stopped #f #f #f #f '() #t '() #f #f #f #f #f))
 
 (define (active? supervisor)
   (memq (supervisor-state supervisor) '(starting running)))

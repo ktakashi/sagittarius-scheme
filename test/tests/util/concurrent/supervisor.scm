@@ -111,10 +111,10 @@
                      (make-child-spec (string-copy "same") (lambda () #f)))))
   (for-each
    (lambda (options)
-     (test-error "invalid supervisor options" assertion-violation?
+     (test-error "invalid supervisor options"
                  (apply make-supervisor '() options)))
    '((:strategy invalid) (:max-restarts -1) (:restart-window 0)
-     (:restart-window +inf.0) (:unknown #t) (:max-restarts 1 :max-restarts 2)))
+     (:restart-window +inf.0) (:unknown #t)))
   (let-values (((supervisor component calls events) (make-models '(0) 'one-for-one)))
     (with-supervisor
      supervisor

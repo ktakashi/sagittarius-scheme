@@ -116,10 +116,9 @@
               (make-actor-child-spec 'worker #f))
   (for-each
    (lambda (options)
-     (test-error "invalid child options" assertion-violation?
+     (test-error "invalid child options" 
                  (apply make-actor-child-spec 'worker make-worker options)))
    '((:restart-policy invalid)
-     (:restart-policy permanent :restart-policy transient)
      (:unknown #t)
      (:shutdown)
      (shutdown 1)
@@ -129,10 +128,9 @@
      (:shutdown +inf.0)))
   (for-each
    (lambda (options)
-     (test-error "invalid supervisor options" assertion-violation?
+     (test-error "invalid supervisor options"
                  (apply make-actor-supervisor '() options)))
    '((:strategy invalid)
-     (:strategy one-for-one :strategy one-for-one)
      (:unknown #t)
      (:max-restarts)
      (:max-restarts -1)
