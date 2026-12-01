@@ -33,6 +33,7 @@
         (util concurrent lifecycle)
         (util concurrent shared-queue)
         (test concurrent component)
+        (only (srfi :13) string-contains)
         (srfi :64 testing))
 
 (test-begin "Generic lifecycle")
@@ -187,42 +188,43 @@
       (report 'normal))))
 
 (test-group "Watch cancellation and callback isolation"
-  (let* ((component (make-component))
-         (lifecycle (component-lifecycle component))
-         (entered (make-shared-queue))
-         (release (make-shared-queue))
-         (called? #f))
-    (lifecycle-watch! lifecycle
-                      (lambda (lifecycle outcome)
-                        (shared-queue-put! entered #t)
-                        (shared-queue-get! release)))
-    (let ((token (lifecycle-watch! lifecycle
-                                  (lambda (lifecycle outcome) (set! called? #t)))))
-      (lifecycle-start! lifecycle)
-      (let ((finisher (thread-start!
-                       (make-thread
-                        (lambda () (component-finish! component 'normal))))))
-        (shared-queue-get! entered 2)
-        (test-assert "cancel a notification that has not begun"
-                     (lifecycle-unwatch! lifecycle token))
-        (test-assert "waiters do not depend on callbacks finishing"
-                     (lifecycle-outcome? (lifecycle-wait lifecycle :timeout 0)))
-        (shared-queue-put! release #t)
-        (thread-join! finisher 2)
-        (test-assert "cancelled callback is not invoked" (not called?)))))
-  (let* ((component (make-component))
-         (lifecycle (component-lifecycle component))
-         (errors (open-output-string))
-         (called? #f))
-    (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (raise #f)))
-    (lifecycle-watch! lifecycle
-                      (lambda (lifecycle outcome) (set! called? #t)))
-    (lifecycle-start! lifecycle)
-    (parameterize ((current-error-port errors))
-      (component-finish! component 'normal))
-    (test-assert "a failing watcher cannot suppress later notifications" called?)
-    (test-assert "watcher errors are logged"
-                 (positive? (string-length (get-output-string errors))))))
+  (let-values (((errors e) (open-string-output-port)))
+    (define (log-error . args) (put-string errors "error"))
+    (parameterize ((*lifecycle-error-reporter* log-error))
+      (let* ((component (make-component))
+             (lifecycle (component-lifecycle component))
+             (entered (make-shared-queue))
+             (release (make-shared-queue))
+             (called? #f))
+	(lifecycle-watch! lifecycle
+			  (lambda (lifecycle outcome)
+                            (shared-queue-put! entered #t)
+                            (shared-queue-get! release)))
+	(let ((token (lifecycle-watch! lifecycle
+                                       (lambda (lifecycle outcome) (set! called? #t)))))
+	  (lifecycle-start! lifecycle)
+	  (let ((finisher (thread-start!
+			   (make-thread
+                            (lambda () (component-finish! component 'normal))))))
+            (shared-queue-get! entered 2)
+            (test-assert "cancel a notification that has not begun"
+			 (lifecycle-unwatch! lifecycle token))
+            (test-assert "waiters do not depend on callbacks finishing"
+			 (lifecycle-outcome? (lifecycle-wait lifecycle :timeout 0)))
+            (shared-queue-put! release #t)
+            (thread-join! finisher 2)
+            (test-assert "cancelled callback is not invoked" (not called?)))))
+      (let* ((component (make-component))
+             (lifecycle (component-lifecycle component))
+             (called? #f))
+	(lifecycle-watch! lifecycle (lambda (lifecycle outcome) (raise #f)))
+	(lifecycle-watch! lifecycle
+			  (lambda (lifecycle outcome) (set! called? #t)))
+	(lifecycle-start! lifecycle)
+	(component-finish! component 'normal)
+	(test-assert "a failing watcher cannot suppress later notifications" called?)
+	(test-assert "watcher errors are logged"
+                     (positive? (string-length (get-output-string errors))))))))
 
 (test-group "Concurrent publication, registration, and waiters"
   (let ((report #f)
@@ -281,5 +283,117 @@
                (shared-queue-get! notifications 2))
       (test-assert "registration race does not duplicate callbacks"
                    (shared-queue-empty? notifications)))))
+
+(test-group "Configurable error reporting"
+  (test-error "invalid default reporter is rejected at construction"
+              assertion-violation?
+              (parameterize ((*lifecycle-error-reporter* #f))
+                (make-lifecycle (lambda () #t) (lambda (report) #f))))
+  (let ((reports (make-shared-queue)))
+    (let* ((component
+            (parameterize
+                ((*lifecycle-error-reporter*
+                  (lambda (who exception context)
+                    (shared-queue-put! reports exception))))
+              (make-component)))
+           (lifecycle (component-lifecycle component)))
+      (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (raise startup-error)))
+      (lifecycle-start! lifecycle)
+      (component-finish! component 'normal)
+      (test-eq "derived adapters capture the reporter at construction"
+	       startup-error
+               (shared-queue-get! reports 2))))
+  (let ((output (open-output-string))
+        (errors (open-output-string))
+        (report #f))
+    (let ((lifecycle
+           (make-lifecycle
+            (lambda () #t)
+            (lambda (callback)
+              (set! report callback)
+              (callback 'normal)
+              (lambda () (raise startup-error)))
+            :execution-key 'port-worker
+            :error-reporter
+            (lambda (who exception context)
+              (write (list who context) output)
+              (if (condition? exception)
+                  (display (describe-condition exception) output)
+                  (write exception output))))))
+      (parameterize ((current-error-port errors)) (lifecycle-start! lifecycle))
+      (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (raise #f)))
+      (let ((text (get-output-string output)))
+        (for-each
+         (lambda (fragment)
+           (test-assert "port diagnostics include operation, identity, and error"
+                        (string-contains text fragment)))
+         '("lifecycle-cleanup" "port-worker" "startup-error"
+           "original-data" "lifecycle-watch!" "#f")))
+      (test-equal "configured reporting does not write to the error port" ""
+                  (get-output-string errors))
+      (test-assert "replayed completion still publishes its outcome"
+                   (lifecycle-outcome? (lifecycle-outcome lifecycle)))))
+  (test-error "reporter must be a procedure" assertion-violation?
+              (make-lifecycle (lambda () #t) (lambda (report) #f)
+                              :error-reporter #f))
+  (let ((report #f)
+        (reports (make-shared-queue))
+        (called? #f))
+    (let ((lifecycle
+           (make-lifecycle
+            (lambda () #t)
+            (lambda (callback)
+              (set! report callback)
+              (lambda () (raise startup-error)))
+            :execution-key 'reporting-worker
+            :error-reporter
+            (lambda (who exception context)
+              (shared-queue-put! reports (list who exception context))))))
+      (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (raise #f)))
+      (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (set! called? #t)))
+      (lifecycle-start! lifecycle)
+      (let ((finisher (thread-start! (make-thread (lambda () (report 'normal))))))
+        (thread-join! finisher 2))
+      (let* ((watch-error (shared-queue-get! reports 2))
+             (cleanup-error (shared-queue-get! reports 2))
+             (context (caddr watch-error)))
+        (test-assert "custom reporting preserves later notifications" called?)
+        (test-equal "watcher reporting identifies the operation"
+                    'lifecycle-watch! (car watch-error))
+        (test-eq "even a non-condition raised value is preserved" #f
+                 (cadr watch-error))
+        (test-eq "report identifies the lifecycle" lifecycle
+                 (cdr (assq 'lifecycle context)))
+        (test-eq "report identifies the execution" 'reporting-worker
+                 (cdr (assq 'execution-key context)))
+        (test-eq "report identifies the action" 'watch
+                 (cdr (assq 'action context)))
+        (test-eq "cleanup reporting preserves the condition" startup-error
+                 (cadr cleanup-error))
+        (test-eq "cleanup reporting identifies the action" 'cleanup
+                 (cdr (assq 'action (caddr cleanup-error)))))
+      (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (raise startup-error)))
+      (let ((late-error (shared-queue-get! reports 2)))
+        (test-eq "late watcher uses the same reporter" startup-error
+                 (cadr late-error)))
+      (test-assert "every error is reported exactly once"
+                   (shared-queue-empty? reports))))
+  (let ((report #f) (called? #f) (cleaned? #f))
+    (let ((lifecycle
+           (make-lifecycle
+            (lambda () #t)
+            (lambda (callback)
+              (set! report callback)
+              (lambda () (set! cleaned? #t)))
+            :error-reporter (lambda (who exception context) (raise startup-error)))))
+      (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (raise #f)))
+      (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (set! called? #t)))
+      (lifecycle-start! lifecycle)
+      (test-error "reporter failures are not swallowed" startup-error?
+                  (report 'normal))
+      (test-assert "reporter failure does not skip notifications or cleanup"
+                   (and called? cleaned?))
+      (test-eq "reporter failure cannot overwrite completion" 'normal
+               (lifecycle-outcome-reason (lifecycle-outcome lifecycle))))))
 
 (test-end)

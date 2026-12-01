@@ -43,10 +43,15 @@
             &lifecycle-state-error make-lifecycle-state-error lifecycle-state-error?
             lifecycle-state-error-state
             &lifecycle-unsupported-operation make-lifecycle-unsupported-operation
-            lifecycle-unsupported-operation?)
+            lifecycle-unsupported-operation?
+
+	    *lifecycle-error-reporter*
+	    )
     (import (rnrs)
             (sagittarius)
-            (sagittarius threads))
+            (sagittarius parameters)
+            (sagittarius threads)
+	    (srfi :39 parameters))
 
 (define-condition-type &lifecycle-error &error
   make-lifecycle-error lifecycle-error?
@@ -71,6 +76,7 @@
           (immutable terminate lifecycle-terminator)
           (immutable kill lifecycle-killer)
           (immutable execution-key lifecycle-execution-key)
+          (immutable error-reporter lifecycle-error-reporter)
           (immutable lock lifecycle-lock)
           (immutable operation-lock lifecycle-operation-lock)
           (immutable waiter lifecycle-waiter)
@@ -84,7 +90,7 @@
           (mutable kill-requested kill-requested? kill-requested-set!))
   (protocol
    (lambda (p)
-     (lambda (start observe terminate kill key)
+     (lambda (start observe terminate kill key error-reporter)
        (unless (and (procedure? start) (procedure? observe))
          (assertion-violation 'make-lifecycle "start and observe callbacks required"))
        (unless (and (or (not terminate) (procedure? terminate))
@@ -93,7 +99,7 @@
                               "termination callbacks must be procedures or #f"))
        (unless key
          (assertion-violation 'make-lifecycle "execution-key must not be #f"))
-       (p start observe terminate kill key
+       (p start observe terminate kill key error-reporter
           (make-mutex) (make-mutex) (make-condition-variable)
           'new #f '() #f #f #f #f #f)))))
 
@@ -101,11 +107,18 @@
   (opaque #t)
   (fields owner (mutable callback) (mutable state)))
 
+;; default do nothing
+(define (default-error-reporter . args))
+(define *lifecycle-error-reporter* (make-parameter default-error-reporter))
+
 (define (make-lifecycle (start procedure?) (observe procedure?)
                         :key (terminate #f) (kill #f)
                              (execution-key (gensym "execution-"))
-                             (started? #f))
-  (let ((lifecycle (%make-lifecycle start observe terminate kill execution-key)))
+                             (started? #f)
+                             ((error-reporter procedure?)
+			      (*lifecycle-error-reporter*)))
+  (let ((lifecycle (%make-lifecycle start observe terminate kill
+				    execution-key error-reporter)))
     (unless (boolean? started?)
       (assertion-violation 'make-lifecycle "started? must be a boolean" started?))
     (when started? (lifecycle-adopt! lifecycle))
@@ -121,9 +134,19 @@
                     (make-who-condition who)
                     (make-message-condition "invalid lifecycle state"))))
 
-(define (run-cleanup! cleanup)
+(define (report-lifecycle-error! lifecycle who action exception)
+  ((lifecycle-error-reporter lifecycle)
+   who exception
+   `((action . ,action)
+     (lifecycle . ,lifecycle)
+     (execution-key . ,(lifecycle-execution-key lifecycle))
+     (outcome . ,(lifecycle-outcome lifecycle)))))
+
+(define (run-cleanup! lifecycle cleanup)
   (when cleanup
-    (guard (e (else (report-error e))) (cleanup))))
+    (guard (e (else
+               (report-lifecycle-error! lifecycle 'lifecycle-cleanup 'cleanup e)))
+      (cleanup))))
 
 (define (notify-watch! lifecycle token outcome)
   (let ((callback
@@ -172,13 +195,18 @@
           (lambda ()
             (let loop ((watchers watchers) (errors '()))
               (if (null? watchers)
-                  (for-each report-error (reverse errors))
+                  (for-each
+                   (lambda (exception)
+                     (report-lifecycle-error! lifecycle 'lifecycle-watch!
+                                              'watch exception))
+                   (reverse errors))
                   (let-values (((failed? exception)
                                 (notify-watch! lifecycle (car watchers) outcome)))
                     (loop (cdr watchers)
                           (if failed? (cons exception errors) errors))))))
           (lambda ()
             (run-cleanup!
+             lifecycle
              (with-lock (lifecycle-lock lifecycle)
                (lifecycle-notifying-set! lifecycle #f)
                (let ((cleanup (lifecycle-cleanup lifecycle)))
@@ -202,7 +230,7 @@
                        (not (lifecycle-notifying? lifecycle)))
                   #t
                   (begin (lifecycle-cleanup-set! lifecycle cleanup) #f)))
-        (run-cleanup! cleanup)))))
+        (run-cleanup! lifecycle cleanup)))))
 
 (define (activate! lifecycle start?)
   (define who (if start? 'lifecycle-start! 'lifecycle-adopt!))
@@ -295,7 +323,7 @@
                                        (lifecycle-observing-set! lifecycle #f)
                                        (lifecycle-cleanup-set! lifecycle #f)
                                        cleanup)))))
-                         (run-cleanup! cleanup))
+                         (run-cleanup! lifecycle cleanup))
                        (raise e)))
               (observe! lifecycle)
               (unless (lifecycle-outcome lifecycle) (action))))))))
@@ -318,7 +346,8 @@
                   #f)))))
     (when outcome
       (let-values (((failed? exception) (notify-watch! lifecycle token outcome)))
-        (when failed? (report-error exception))))
+        (when failed?
+          (report-lifecycle-error! lifecycle 'lifecycle-watch! 'watch exception))))
     token))
 
 (define (lifecycle-unwatch! (lifecycle lifecycle?) (token lifecycle-watch?))

@@ -325,6 +325,10 @@ SgObject Sg_ThreadTerminate(SgVM *target)
 	Sg_TerminateThread(&target->thread);
       }
     } while (0);
+  } else if (target->threadState == SG_VM_NEW) {
+    /* No thread entry will run the cleanup or wake its joiners. */
+    target->canceller = vm;
+    thread_cleanup_inner(target);
   }
   target->threadState = SG_VM_TERMINATED;
   Sg_UnlockMutex(&target->vmlock);

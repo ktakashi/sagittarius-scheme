@@ -107,6 +107,28 @@
     (actor-wait! actor 0 'timeout)
     #f))
 
+(test-group "Lifecycle reporter integration"
+  (let* ((reports (make-shared-queue))
+         (actor (make-worker))
+         (lifecycle
+          (parameterize
+              ((*lifecycle-error-reporter*
+                (lambda (who exception context)
+                  (shared-queue-put! reports (list who exception context)))))
+            (make-actor-lifecycle actor))))
+    (lifecycle-watch! lifecycle (lambda (lifecycle outcome) (raise failure)))
+    (lifecycle-kill! lifecycle)
+    (let* ((report (shared-queue-get! reports 2))
+           (context (caddr report)))
+      (test-eq "actor adapters capture the lifecycle reporter at construction"
+               'lifecycle-watch! (car report))
+      (test-assert "actor watcher failures preserve the original condition"
+                   (reported-failure? (cadr report)))
+      (test-eq "actor watcher diagnostics identify the lifecycle"
+               lifecycle (field context 'lifecycle))
+      (test-eq "actor watcher diagnostics identify the action"
+               'watch (field context 'action)))))
+
 (test-group "Argument validation and snapshots"
   (test-error "child positional arguments" assertion-violation?
               (make-actor-child-spec 'worker))
@@ -609,6 +631,9 @@
           (make-actor-supervisor
            (list (make-actor-child-spec 'worker make-worker :shutdown 0
                                   :metadata 'application-data))
+           :error-reporter
+           (lambda (who exception context)
+             (write (list who exception context) errors))
            :event-handler
            (lambda (event)
              (shared-queue-put! events event)
@@ -823,6 +848,14 @@
        (test-equal "forceful adapter stop uses the native runtime" 'terminated
                    (actor-state actor))))
    '(#f #t))
+  (let ((actor (make-worker)))
+    (actor-terminate! actor)
+    (let* ((lifecycle (make-actor-lifecycle actor))
+           (outcome (lifecycle-wait lifecycle :timeout 2000)))
+      (test-eq "adopting an actor killed before startup preserves its outcome"
+               'killed (lifecycle-outcome-reason outcome))
+      (test-eq "late observation cannot replace a killed outcome with normal"
+               outcome (lifecycle-wait lifecycle :timeout 0))))
   (let* ((actor (make-shared-queue-channel-actor (lambda (input output) (input))))
          (lifecycle (make-actor-lifecycle actor)))
     (test-equal "already-running actors can be adopted" 'running

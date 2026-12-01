@@ -210,7 +210,9 @@
                    (let-values (((done? reason exception) (actor-exit actor #f)))
                      (report (if created? 'killed reason) :exception exception))))))
          ;; Actors have no protocol-independent graceful termination operation.
-         ((p start observe #f kill (actor-execution-key actor)) actor))))))
+         ((p start observe #f kill (actor-execution-key actor)
+             (lifecycle:*lifecycle-error-reporter*))
+          actor))))))
 
 (define (make-actor-lifecycle (actor actor?))
   (let ((lifecycle (%make-actor-lifecycle actor)))

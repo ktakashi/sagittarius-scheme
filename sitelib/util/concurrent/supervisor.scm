@@ -36,10 +36,14 @@
             supervisor-running? supervisor-children supervisor-child-ref
             supervisor-child-status supervisor-restart-child! supervisor-stop-child!
             &supervisor-shutdown-error make-supervisor-shutdown-error
-            supervisor-shutdown-error? supervisor-shutdown-error-failures)
+            supervisor-shutdown-error? supervisor-shutdown-error-failures
+
+	    *supervisor-error-reporter*
+	    )
     (import (rnrs)
             (sagittarius)
             (sagittarius threads)
+	    (srfi :39 parameters)
             (util concurrent lifecycle)
             (util concurrent shared-queue))
 
@@ -71,7 +75,8 @@
   (opaque #t)
   (fields id
           (immutable children supervisor-child-records)
-          strategy max-restarts restart-window event-handler lock operation-lock seen
+          strategy max-restarts restart-window event-handler error-reporter
+          lock operation-lock seen
           (mutable state)
           (mutable controls)
           (mutable worker)
@@ -106,10 +111,15 @@
                          shutdown))
   (%make-child-spec id factory restart-policy shutdown metadata))
 
+(define (default-error-reporter . args))
+(define *supervisor-error-reporter* (make-parameter default-error-reporter))
+
 (define (make-supervisor (children list?)
                          :key (strategy 'one-for-one) 
 			      ((max-restarts (or #f (and exact? integer?))) 5)
-                              (restart-window 60) (event-handler #f))
+                              (restart-window 60) (event-handler #f)
+                              ((error-reporter procedure?)
+                               (*supervisor-error-reporter*)))
   (unless (memq strategy '(one-for-one one-for-all rest-for-one))
     (assertion-violation 'make-supervisor "invalid restart strategy" strategy))
   (when (and max-restarts (negative? max-restarts))
@@ -139,7 +149,8 @@
           (make-supervised-child spec 'stopped #f #f 0 (gensym) #t
                                  'initial #f #f #f #f #f #f))
         children)
-   strategy max-restarts (* (exact restart-window) 1000000) event-handler
+   strategy max-restarts
+   (* (exact restart-window) 1000000) event-handler error-reporter
    (make-mutex) (make-mutex) (make-weak-eq-hashtable :weakness 'key)
    'stopped #f #f #f #f '() #t '() #f #f #f #f #f))
 
@@ -206,9 +217,31 @@
   (let loop ()
     (let ((event (shared-queue-get! events)))
       (unless (eq? event stop-events)
-        (guard (e (else (report-error e)))
-          ((supervisor-event-handler supervisor) event))
+        (let ((context
+               (cons `(action . event-handler)
+                     (cons `(supervisor . ,supervisor)
+                           (map (lambda (entry) (cons (car entry) (cdr entry)))
+                                event)))))
+          (guard (e (else
+                     ((supervisor-error-reporter supervisor)
+                      'supervisor-event-handler e context)))
+            ((supervisor-event-handler supervisor) event)))
         (loop)))))
+
+(define (report-shutdown-errors! supervisor who failures)
+  (for-each
+   (lambda (failure)
+     (let ((context
+            (with-lock (supervisor-lock supervisor)
+              (append
+               `((action . shutdown)
+                 (supervisor . ,supervisor)
+                 (supervisor-id . ,(supervisor-id supervisor))
+                 (child-id . ,(car failure)))
+               (child-snapshot
+                supervisor (lookup-child who supervisor (car failure)))))))
+       ((supervisor-error-reporter supervisor) who (cdr failure) context)))
+   failures))
 
 (define (enqueue! controls action)
   (shared-queue-put! controls (make-command 'internal action #f)))
@@ -546,21 +579,28 @@
   (emit! supervisor events 'supervisor-failed #f 'exception exception)
   (let ((failures
          (retire-children! supervisor events (supervisor-child-records supervisor) #t)))
-    (for-each (lambda (failure) (report-error (cdr failure))) failures))
-  (for-each
-   (lambda (child)
-     (let ((watch (child-watch child)) (lifecycle (child-lifecycle child)))
-       (when watch
-         (lifecycle-unwatch! lifecycle watch)
-         (with-lock (supervisor-lock supervisor) (child-watch-set! child #f)))))
-   (supervisor-child-records supervisor))
-  (drain-commands! supervisor controls (failure-response exception)))
+    (for-each
+     (lambda (child)
+       (let ((watch (child-watch child)) (lifecycle (child-lifecycle child)))
+         (when watch
+           (lifecycle-unwatch! lifecycle watch)
+           (with-lock (supervisor-lock supervisor) (child-watch-set! child #f)))))
+     (supervisor-child-records supervisor))
+    (drain-commands! supervisor controls (failure-response exception))
+    failures))
 
 (define (run-controller supervisor controls events ready)
   (let ((ready? #f))
     (guard (e (else
-               (controller-failed! supervisor controls events e)
-               (unless ready? (shared-queue-put! ready (failure-response e)))
+               (let ((failures (controller-failed! supervisor controls events e)))
+                 (dynamic-wind
+                     (lambda () #t)
+                     (lambda ()
+                       (report-shutdown-errors! supervisor 'supervisor-controller
+                                                failures))
+                     (lambda ()
+                       (unless ready?
+                         (shared-queue-put! ready (failure-response e))))))
                (raise e)))
       (emit! supervisor events 'supervisor-starting #f)
       (for-each (lambda (child)
@@ -679,12 +719,16 @@
                                             (supervisor-child-records supervisor) #t)))
              (unless (null? failures) (raise (shutdown-error failures)))))
           ((or (supervisor-closed supervisor) (supervisor-failure supervisor))
-           (when (supervisor-failure supervisor)
-             (let ((failures
-                    (retire-children! supervisor (supervisor-events supervisor)
-                                      (supervisor-child-records supervisor) #t)))
-               (for-each (lambda (failure) (report-error (cdr failure))) failures)))
-           (finish-run! supervisor))
+           (let ((failures
+                  (if (supervisor-failure supervisor)
+                      (retire-children! supervisor (supervisor-events supervisor)
+                                        (supervisor-child-records supervisor) #t)
+                      '())))
+             (dynamic-wind
+                 (lambda () #t)
+                 (lambda ()
+                   (report-shutdown-errors! supervisor 'supervisor-shutdown! failures))
+                 (lambda () (finish-run! supervisor)))))
           (else
            (let* ((reply (make-shared-queue))
                   (queued?

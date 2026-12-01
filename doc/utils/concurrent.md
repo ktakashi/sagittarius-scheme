@@ -920,12 +920,13 @@ from another lifecycle are invalid.
 
 Waiters are signalled before callbacks run. Callbacks execute synchronously
 on the reporting or registering thread, outside lifecycle locks, and must return
-promptly. Exceptions are reported to the error port without suppressing other
-notifications. Waiting does not wait for callback execution to finish.
+promptly. Exceptions are passed to the lifecycle's captured error reporter after
+all queued notifications run, without suppressing other notifications.
+Waiting does not wait for callback execution to finish.
 
 #### [§4] Adapter construction
 
-###### [!Function] `make-lifecycle` _start_ _observe_ _:keyword_ _terminate_ _kill_ _execution-key_ _started?_
+###### [!Function] `make-lifecycle` _start_ _observe_ _:keyword_ _terminate_ _kill_ _execution-key_ _started?_ _error-reporter_
 ###### [!Function] `lifecycle-adopt!` _lifecycle_
 ###### [!Function] `lifecycle-execution-key` _lifecycle_
 
@@ -945,6 +946,8 @@ use the lifecycle operations above.
   Do not use the supervisor's child ID, which remains stable across restarts.
 - `:started?`: Boolean, default `#f`. `#t` adopts an already-started execution
   without calling _start_.
+- `:error-reporter`: Diagnostic procedure, default
+  `(*lifecycle-error-reporter*)`. See concurrent error reporting above.
 
 The reporter has the signature `(report reason :exception value :result value)`.
 It returns `#t` for the first terminal report and `#f` for subsequent reports.
@@ -953,9 +956,9 @@ clean up partially created resources before raising an adapter error.
 
 `lifecycle-adopt!` performs the same observation-only activation as `:started? #t`.
 The record type is unsealed for record-based adapters: its inherited constructor
-protocol accepts five positional values, _start_, _observe_, _terminate_,
-_kill_, and _execution-key_. Construct the derived record before adopting it;
-never manipulate inherited state fields.
+protocol accepts six positional values, _start_, _observe_, _terminate_,
+_kill_, _execution-key_, and _error-reporter_. Construct the derived record
+before adopting it; never manipulate inherited state fields.
 
 `&lifecycle-error` extends `&error` and carries an operation, available through
 `lifecycle-error-operation`. Its subtypes are `&lifecycle-state-error`, with
@@ -991,7 +994,7 @@ The record type `<child-spec>`, its predicate, and `child-spec-id`,
 `child-spec-factory`, `child-spec-restart-policy`, `child-spec-shutdown`, and
 `child-spec-metadata` are available for adapter and configuration use.
 
-###### [!Function] `make-supervisor` _children_ _:keyword_ _strategy_ _max-restarts_ _restart-window_ _event-handler_
+###### [!Function] `make-supervisor` _children_ _:keyword_ _strategy_ _max-restarts_ _restart-window_ _event-handler_ _error-reporter_
 
 Creates a stopped supervisor from an ordered proper list of child specifications.
 No execution is started by construction.
@@ -1003,6 +1006,9 @@ No execution is started by construction.
 - `:restart-window`: Finite positive seconds, default `60`. Attempts in
   `(now - window, now]` count globally, using monotonic time.
 - `:event-handler`: Single-argument event callback, or `#f` (default).
+- `:error-reporter`: Diagnostic procedure, default
+  `(*supervisor-error-reporter*)`. This configures supervisor diagnostics,
+  not independently constructed child lifecycles.
 
 Required arguments are positional and options are `:keyword value` pairs.
 Unknown keywords, invalid values, and duplicate IDs raise `&assertion`.
@@ -1110,8 +1116,9 @@ Types include `supervisor-starting`, `supervisor-started`,
 `child-shutdown-failed`. Generation and private attempt tokens reject stale
 completion reports.
 
-Callbacks run in order on an independent dispatcher. Exceptions are reported
-to the error port and slow callbacks cannot stall the controller. Complete
+Callbacks run in order on an independent dispatcher. Exceptions are passed
+to the supervisor's captured error reporter and slow callbacks cannot stall the
+controller. Complete
 shutdown gives the dispatcher 100 milliseconds to drain events, then cancels
 it and pending callbacks. A dispatcher that itself invokes shutdown exits
 after that callback returns. Callbacks must be safe to cancel; delivery is
@@ -1129,6 +1136,8 @@ lifecycle/supervisor library.
 Returns an opaque lifecycle adapter for an existing actor. A deferred actor
 starts through `lifecycle-start!`; an already-started or completed actor is
 adopted and observed. Native exceptions and normal/killed outcomes are preserved.
+An actor terminated before startup is also observed as `killed`, including when
+its lifecycle adapter is constructed after termination.
 The actor runtime does not expose its task result, so outcome result is `#f`.
 
 Actors have no protocol-independent graceful termination capability:
@@ -1139,7 +1148,7 @@ guarantee application resource cleanup. No control message is injected into
 application channels.
 
 ###### [!Function] `make-actor-child-spec` _id_ _actor-factory_ _:keyword_ _restart-policy_ _shutdown_ _metadata_
-###### [!Function] `make-actor-supervisor` _children_ _:keyword_ _strategy_ _max-restarts_ _restart-window_ _event-handler_
+###### [!Function] `make-actor-supervisor` _children_ _:keyword_ _strategy_ _max-restarts_ _restart-window_ _event-handler_ _error-reporter_
 
 `make-actor-child-spec` returns a generic child specification that adapts every
 fresh actor returned by its zero-argument factory. It can also be passed to

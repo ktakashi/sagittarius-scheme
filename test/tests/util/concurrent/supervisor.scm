@@ -465,4 +465,120 @@
    '(one-for-all rest-for-one)
    '((3 2 2 2) (2 2 2 2))))
 
+(test-group "Configurable error reporting"
+  (test-error "reporter must be a procedure" assertion-violation?
+              (make-supervisor '() :error-reporter #f))
+  (let ((reports (make-shared-queue))
+        (events (make-shared-queue))
+        (exception (condition (make-error) (make-message-condition "event failed"))))
+    (let ((supervisor
+           (parameterize
+               ((*supervisor-error-reporter*
+                 (lambda (who exception context)
+                   (shared-queue-put! reports (list who exception context)))))
+             (make-supervisor
+            (list (make-child-spec
+                   'reporting-worker
+                   (lambda () (component-lifecycle (make-component)))
+                   :restart-policy 'temporary :metadata 'worker-metadata))
+            :event-handler
+            (lambda (event)
+              (if (eq? (field event 'type) 'child-started)
+                  (begin
+                    (set-cdr! (assq 'child-id event) 'corrupted)
+                    (raise exception))
+                  (shared-queue-put! events event)))))))
+      (with-supervisor
+       supervisor
+       (lambda (supervisor)
+         (let* ((failure (shared-queue-get! reports 2))
+                (context (caddr failure)))
+           (test-eq "event failure identifies the operation"
+                    'supervisor-event-handler (car failure))
+           (test-eq "event failure preserves the original condition components"
+                    (car (simple-conditions exception))
+                    (car (simple-conditions (cadr failure))))
+           (test-equal "event failure preserves the condition message" "event failed"
+                       (condition-message (cadr failure)))
+           (test-eq "event failure identifies the supervisor" supervisor
+                    (field context 'supervisor))
+           (test-eq "event failure identifies the action" 'event-handler
+                    (field context 'action))
+           (test-eq "event failure retains identity despite callback mutation"
+                    'reporting-worker (field context 'child-id))
+           (test-equal "event failure identifies the generation" 1
+                       (field context 'generation))
+           (test-eq "event failure retains application metadata" 'worker-metadata
+                    (field context 'metadata)))
+         (await-event events 'supervisor-started #f)
+         (test-assert "reporting does not stall supervision"
+                      (supervisor-running? supervisor))))))
+  (let ((reports (make-shared-queue))
+        (events (make-shared-queue))
+        (trigger #f)
+        (recover #f)
+        (attempts 0)
+        (controller-error (make-error))
+        (shutdown-failure (make-i/o-error)))
+    (let ((supervisor
+           (make-supervisor
+            (list
+             (make-child-spec
+              'blocked
+              (lambda ()
+                (make-lifecycle
+                 (lambda () #t)
+                 (lambda (report) (set! recover report) #f)
+                 :terminate (lambda () (raise shutdown-failure)))))
+             (make-child-spec
+              'crashing
+              (lambda ()
+                (let ((report #f))
+                  (set! attempts (+ attempts 1))
+                  (make-lifecycle
+                   (lambda ()
+                     (when (> attempts 1)
+                       (report 'normal)
+                       (raise controller-error)))
+                   (lambda (callback)
+                     (set! report callback)
+                     (set! trigger callback)
+                     #f)
+                   :terminate (lambda () (report 'shutdown)))))
+              :shutdown 0))
+            :event-handler (lambda (event) (shared-queue-put! events event))
+            :error-reporter
+            (lambda (who exception context)
+              (shared-queue-put! reports (list who exception context))))))
+      (dynamic-wind
+          (lambda () (supervisor-start! supervisor))
+          (lambda ()
+            (trigger 'exception)
+            (await-event events 'supervisor-failed #f)
+            (let* ((failure (shared-queue-get! reports 2))
+                   (context (caddr failure)))
+              (test-eq "controller cleanup uses the configured reporter"
+                       'supervisor-controller (car failure))
+              (test-eq "secondary shutdown condition is preserved" shutdown-failure
+                       (cadr failure))
+              (test-eq "secondary report identifies the child" 'blocked
+                       (field context 'child-id))
+              (test-equal "secondary report identifies the generation" 1
+                          (field context 'generation))
+              (test-eq "secondary report identifies the action" 'shutdown
+                       (field context 'action))
+              (test-eq "secondary report permits execution inspection"
+                       (supervisor-child-ref supervisor 'blocked)
+                       (field context 'lifecycle)))
+            (test-error "shutdown still surfaces the original controller failure"
+                        error? (supervisor-shutdown! supervisor))
+            (let ((failure (shared-queue-get! reports 2)))
+              (test-eq "shutdown retry uses the configured reporter"
+                       'supervisor-shutdown! (car failure))
+              (test-eq "retry preserves the secondary condition" shutdown-failure
+                       (cadr failure))))
+          (lambda ()
+            (recover 'normal)
+            (supervisor-shutdown! supervisor))))))
+
 (test-end)
