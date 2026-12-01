@@ -848,6 +848,74 @@ Terminates the given _actor_.
 NOTE: This operation is not safe. It is users' responsibility to release
 resource if it's needed.
 
+### [§3] Error reporting
+
+The lifecycle and supervisor libraries configure diagnostics for watcher and
+subscription-cleanup failures,
+supervisor event-handler failures, and secondary child-shutdown failures during
+controller failure recovery. Execution failures remain available through
+lifecycle outcomes and supervision events; errors raised by public operations
+are still raised to their callers.
+
+###### [!Parameter] `*lifecycle-error-reporter*`
+###### [!Parameter] `*supervisor-error-reporter*`
+
+Exported by `(util concurrent lifecycle)` and `(util concurrent supervisor)`,
+respectively. Each parameter supplies a procedure with signature
+`(lambda (who exception context) ...)`.
+`who` identifies the reporting operation. `exception` is the original raised
+value, including condition data and any runtime-added stack information; it
+need not be a condition. `context` is an association list identifying the action
+and execution:
+
+- Lifecycle reports: `action` (`watch` or `cleanup`), `lifecycle`,
+  `execution-key`, and `outcome`.
+- Supervisor event-handler reports: `action` (`event-handler`), `supervisor`,
+  and the supervision event fields, including `type`, `supervisor-id`,
+  `child-id`, `generation`, and `metadata`. The association-list entries are
+  copied before invoking the event handler so mutation cannot erase identity.
+- Secondary shutdown reports: `action` (`shutdown`), `supervisor`,
+  `supervisor-id`, `child-id`, and the child snapshot fields, including
+  `lifecycle` and `generation`.
+
+Each lifecycle or supervisor captures its respective parameter at construction.
+`:error-reporter` on `make-lifecycle` or `make-supervisor` overrides it for that
+instance. Later parameter changes do not redirect existing instances, even when
+reporting occurs on another thread. Derived lifecycle adapters pass their
+reporter explicitly to the inherited constructor. The actor adapter uses
+`(*lifecycle-error-reporter*)`.
+
+Both parameters default to a reporter that does nothing; no output destination
+is assumed. Applications can route diagnostics to a logger, queue, or chosen
+port. Constructor overrides and captured defaults must be procedures; invalid
+values passed to `make-lifecycle` or `make-supervisor` raise `&assertion`.
+
+Reporters run synchronously on the thread detecting the failure, outside state
+locks, and must return promptly. A shared reporter must be thread-safe and must
+not invoke synchronous control operations on its own supervisor. Reporters
+should not raise: a reporter failure is not swallowed and may abort remaining
+diagnostics or stop the event dispatcher. Lifecycle completion and already-run
+notifications remain published, subscription cleanup still runs, and controller
+failure recovery releases pending callers before reporting secondary errors.
+
+Applications own any ports or other resources used by their reporters and must
+keep them available while reporting is possible.
+
+```scheme
+(import (rnrs) (sagittarius) (srfi :39 parameters) (util concurrent lifecycle))
+(define diagnostics (open-output-string))
+(define (log-error who exception context)
+  (write (list who exception context) diagnostics))
+(define worker
+  (parameterize ((*lifecycle-error-reporter* log-error))
+    (make-lifecycle (lambda () #t)
+                    (lambda (report) (report 'normal) #f)
+                    :execution-key 'worker)))
+(lifecycle-start! worker)
+(lifecycle-watch! worker (lambda (worker outcome) (raise 'watch-failed)))
+(get-output-string diagnostics)
+```
+
 ### [§3] Generic lifecycle
 
 ###### [!Library] `(util concurrent lifecycle)`
@@ -899,7 +967,7 @@ on a terminated lifecycle are no-ops. Requests during `starting` raise
 `&lifecycle-state-error`; adapter operations are serialized and must return
 promptly. A failed request surfaces its error without inventing an outcome.
 
-###### [!Function] `lifecycle-wait` _lifecycle_ _:keyword_ _timeout_
+###### [!Function] `lifecycle-wait` _lifecycle_ _:key_ _timeout_
 
 Waits for completion and returns the final outcome. `:timeout` is nonnegative
 exact integer milliseconds, or `#f` for an indefinite wait (default).
@@ -926,7 +994,7 @@ Waiting does not wait for callback execution to finish.
 
 #### [§4] Adapter construction
 
-###### [!Function] `make-lifecycle` _start_ _observe_ _:keyword_ _terminate_ _kill_ _execution-key_ _started?_ _error-reporter_
+###### [!function] `make-lifecycle` _start_ _observe_ _:key_ _terminate_ _kill_ _execution-key_ _started?_ _error-reporter_
 ###### [!Function] `lifecycle-adopt!` _lifecycle_
 ###### [!Function] `lifecycle-execution-key` _lifecycle_
 
@@ -973,7 +1041,7 @@ Supervises lifecycle instances only. A private serialized controller processes
 completion notifications, not periodic child-state polling. Actor, thread, or
 process-specific component operations are not required.
 
-###### [!Function] `make-child-spec` _id_ _lifecycle-factory_ _:keyword_ _restart-policy_ _shutdown_ _metadata_
+###### [!Function] `make-child-spec` _id_ _lifecycle-factory_ _:key_ _restart-policy_ _shutdown_ _metadata_
 
 Creates an immutable child specification.
 
@@ -994,7 +1062,7 @@ The record type `<child-spec>`, its predicate, and `child-spec-id`,
 `child-spec-factory`, `child-spec-restart-policy`, `child-spec-shutdown`, and
 `child-spec-metadata` are available for adapter and configuration use.
 
-###### [!Function] `make-supervisor` _children_ _:keyword_ _strategy_ _max-restarts_ _restart-window_ _event-handler_ _error-reporter_
+###### [!Function] `make-supervisor` _children_ _:key_ _strategy_ _max-restarts_ _restart-window_ _event-handler_ _error-reporter_
 
 Creates a stopped supervisor from an ordered proper list of child specifications.
 No execution is started by construction.
@@ -1010,7 +1078,7 @@ No execution is started by construction.
   `(*supervisor-error-reporter*)`. This configures supervisor diagnostics,
   not independently constructed child lifecycles.
 
-Required arguments are positional and options are `:keyword value` pairs.
+Required arguments are positional and options are `:key value` pairs.
 Unknown keywords, invalid values, and duplicate IDs raise `&assertion`.
 
 #### [§4] Strategies and restart intensity
@@ -1147,8 +1215,8 @@ needed. `lifecycle-kill!` delegates to native forced termination, which does not
 guarantee application resource cleanup. No control message is injected into
 application channels.
 
-###### [!Function] `make-actor-child-spec` _id_ _actor-factory_ _:keyword_ _restart-policy_ _shutdown_ _metadata_
-###### [!Function] `make-actor-supervisor` _children_ _:keyword_ _strategy_ _max-restarts_ _restart-window_ _event-handler_ _error-reporter_
+###### [!Function] `make-actor-child-spec` _id_ _actor-factory_ _:key_ _restart-policy_ _shutdown_ _metadata_
+###### [!Function] `make-actor-supervisor` _children_ _:key_ _strategy_ _max-restarts_ _restart-window_ _event-handler_ _error-reporter_
 
 `make-actor-child-spec` returns a generic child specification that adapts every
 fresh actor returned by its zero-argument factory. It can also be passed to
