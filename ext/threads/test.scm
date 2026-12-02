@@ -127,6 +127,41 @@
     (test-equal "concurrent joiners all observe the exception" '(7 7 7)
                 (map thread-join! waiters))))
 
+(test-group "Termination before startup"
+  (define (join-termination thread)
+    (guard (e ((terminated-thread-exception? e) e))
+      (thread-join! thread 2 #f)))
+  (let* ((thread (make-thread (lambda () (error 'thread "must not run"))))
+         (terminator (current-thread)))
+    (thread-terminate! thread)
+    (let ((exception (join-termination thread)))
+      (test-assert "an unstarted thread has an abnormal termination"
+                   (terminated-thread-exception? exception))
+      (test-eq "termination identifies the target thread" thread
+               (thead-exception-thread exception))
+      (test-eq "termination identifies the cancelling thread" terminator
+               (terminated-thread-exception-terminator exception)))
+    (thread-terminate! thread)
+    (test-assert "repeated termination preserves the abnormal outcome"
+                 (terminated-thread-exception? (join-termination thread))))
+  (let* ((thread (make-thread (lambda () (error 'thread "must not run"))))
+         (waiters
+          (map (lambda (ignored)
+                 (thread-start!
+                  (make-thread (lambda () (join-termination thread)))))
+               '(1 2 3))))
+    (thread-terminate! thread)
+    (test-assert "termination wakes concurrent joiners with the same outcome"
+                 (for-all
+                  (lambda (waiter)
+                    (terminated-thread-exception? (thread-join! waiter 3 #f)))
+                  waiters)))
+  (let ((thread (thread-start! (make-thread (lambda () 'finished)))))
+    (thread-join! thread)
+    (thread-terminate! thread)
+    (test-eq "termination cannot overwrite completed results" 'finished
+             (thread-join! thread))))
+
 (let ((m (make-mutex 'mutex-1)))
   (test-assert 'mutex? (mutex? m))
   (test-equal "mutex name" (mutex-name m) 'mutex-1)

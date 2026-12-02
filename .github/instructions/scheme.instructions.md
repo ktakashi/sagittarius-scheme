@@ -137,6 +137,34 @@ Example 3: complex type checking
   (get-bytevector port 8))
 ```
 
+### Keyword arguments
+
+When defining procedures with keyword arguments, use the `(keyword value)` syntax 
+in the parameter list to specify the expected keywords and their types.
+
+Example:
+
+```scheme
+(define (foo :key (x "value"))
+  ...)
+```
+To allow other keys, use the `#:allow-other-keys` keyword in the parameter list.
+Allow other keys
+
+Example:
+
+```scheme
+(define (foo :key (x "value") :allow-other-keys)
+  ...)
+```
+
+```scheme
+(define (foo :key (x "value") :allow-other-keys rest)
+  ;; rest contains other keyword arguments
+  ...)
+```
+
+
 ### Record type export
 
 R6RS record generates accessors automatically, however record type name

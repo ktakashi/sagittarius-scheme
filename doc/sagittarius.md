@@ -156,6 +156,19 @@ _x_, _e_ and _m_ must be exact integer.
 
 Returns `_x_ ^ _e_ mod _m_`
 
+### [§3] Monotonic time
+
+###### [!Function] `monotonic-microsecond`
+
+Returns an exact, nondecreasing integer counting microseconds from an unspecified
+origin. Subtract two readings to measure elapsed time; the result is not a
+calendar timestamp. Wall-clock adjustments do not affect this clock.
+
+Uses `CLOCK_MONOTONIC` on POSIX, Mach absolute time on older macOS, and
+`QueryPerformanceCounter` on Windows. Whether system suspension contributes to
+elapsed time depends on the platform. Raises an error if the clock cannot be
+read, or `&implementation-restriction` if no monotonic clock is available.
+
 ### [§3] File system operations
 
 ###### [!Function] `file-size-in-bytes`  _filename_

@@ -70,6 +70,9 @@ object is stored in the _thread_'s end-exception field. If _thread_is the curren
 `thread-terminate!` returns an unspecified value; the termination of 
 the thread will occur before `thread-terminate!` returns.
 
+Terminating a thread before `thread-start!` does not run its thunk.
+It wakes waiting joiners and makes current and later joins raise a terminated
+thread exception, just as termination of a running thread does.
 
 ###### [!Function] `thread-join!`  _thread_ _:optional_ _timeout_ _timeout-val_
 

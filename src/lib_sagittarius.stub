@@ -1759,6 +1759,9 @@
       (Sg_GetTimeOfDay (& sec) (& usec))
       (result (Sg_MakeIntegerFromS64 (+ (* (cast int64_t sec) 1000000) usec)))))
 
+  (define-c-proc monotonic-microsecond ()
+    (result (Sg_MakeIntegerFromU64 (Sg_GetMonotonicMicrosecond))))
+
   ;; fixnum may return different result (32bit/64bit thing)
   (define-c-proc immediate? (o) ::<boolean> :no-side-effect
     (result (not (SG_PTRP o))))
