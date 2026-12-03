@@ -368,6 +368,13 @@ struct SgVMRec
      if it's not available then #f is set. */
   SgObject sandbox;
   SgObject kernel;		/* Kernel of this VM */
+  size_t pendingMarkFrames;
+#ifdef PROF_INSN
+  uint64_t deferredMarkPushes;
+  uint64_t discardedMarkFrames;
+  uint64_t materializedMarkFrames;
+  size_t maxPendingMarkFrames;
+#endif
 };
 
 /*

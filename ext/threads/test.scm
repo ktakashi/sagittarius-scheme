@@ -9,6 +9,7 @@
 	(srfi :39)
 	(rnrs)
 	(sagittarius)
+	(sagittarius continuations)
 	(sagittarius threads)
 	(sagittarius time))
 ;; because of internal define and macro problem...
@@ -33,6 +34,29 @@
 	       (let ((t (thread-start! (make-thread 
 					(lambda () (display "hello" p))))))
 		 (thread-join! t)))))
+
+(test-equal "deferred continuation marks are VM-local"
+            '((32 first missing) (48 second missing) parent)
+            (let ((key (make-continuation-mark-key)))
+              (define (run depth value)
+                (define (walk n thunk)
+                  (if (zero? n) (thunk) (+ 1 (walk (- n 1) thunk))))
+                (let ((inherited (continuation-mark-set-first #f key 'missing))
+                      (observed #f))
+                  (with-continuation-mark key value
+                    (walk depth
+                          (lambda ()
+                            (set! observed
+                                  (continuation-mark-set-first #f key))
+                            0)))
+                  (list depth observed inherited)))
+              (with-continuation-mark key 'parent
+                (let ((first (thread-start!
+                              (make-thread (lambda () (run 32 'first)))))
+                      (second (thread-start!
+                               (make-thread (lambda () (run 48 'second))))))
+                  (list (thread-join! first) (thread-join! second)
+                        (continuation-mark-set-first #f key))))))
 
 ;; calculate fibonacchi in awful way
 (let ()

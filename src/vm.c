@@ -113,6 +113,29 @@ static SG_INLINE SgObject make_box(SgObject value)
 static SgObject evaluate_safe(SgObject program, SgWord *code);
 static SgObject run_loop();
 static SG_INLINE void ** vm_new_cont(SgCContinuationProc *after, int datasize);
+static void materialize_cont_marks_slow(SgVM *vm);
+
+static SG_INLINE SgContMarks *make_cont_marks(SgContFrame *cont, SgContMarks *prev)
+{
+  SgContMarks *mark = SG_NEW(SgContMarks);
+  mark->frame = cont;
+  mark->entries = NULL;
+  mark->prev = prev;
+  return mark;
+}
+
+static SG_INLINE void materialize_cont_marks(SgVM *vm)
+{
+  if (vm->pendingMarkFrames == 1) {
+    vm->marks = make_cont_marks(vm->cont, vm->marks);
+    vm->pendingMarkFrames = 0;
+#ifdef PROF_INSN
+    vm->materializedMarkFrames++;
+#endif
+  } else if (vm->pendingMarkFrames) {
+    materialize_cont_marks_slow(vm);
+  }
+}
 
 static void vm_finalize(SgObject obj, void *data)
 {
@@ -246,6 +269,13 @@ SgVM* Sg_NewThreadVM(SgVM *proto, SgObject name)
   v->cache = SG_NIL;
   v->cstack = NULL;
   v->prompts = NULL;
+  v->pendingMarkFrames = 0;
+#ifdef PROF_INSN
+  v->deferredMarkPushes = 0;
+  v->discardedMarkFrames = 0;
+  v->materializedMarkFrames = 0;
+  v->maxPendingMarkFrames = 0;
+#endif
 
   v->dynamicWinders = SG_NIL;
   v->exceptionHandlers = DEFAULT_EXCEPTION_HANDLER;
@@ -303,6 +333,7 @@ SgVM* Sg_NewThreadVM(SgVM *proto, SgObject name)
 
 SgVM* Sg_SetVMStack(SgVM *vm, SgObject *stack, int stackSize)
 {
+  materialize_cont_marks(vm);
   vm->stack = stack;
   vm->sp = vm->fp = vm->stack;
   vm->stackEnd = vm->stack + stackSize;
@@ -1143,13 +1174,75 @@ static void expand_stack(SgVM *vm);
 
 #define C_CONT_MARK NULL
 
-static void push_cont_marks(SgVM *vm, SgContFrame *cont)
+enum {
+  NORMAL_FRAME = 0,
+  BOUNDARY_FRAME = 1,
+  PROMPT_FRAME = 2
+};
+
+/* Only a contiguous prefix of empty ordinary frames may be deferred. */
+static void materialize_cont_marks_slow(SgVM *vm)
 {
-  SgContMarks *cm = SG_NEW(SgContMarks);
-  cm->frame = cont;
-  cm->entries = NULL;
-  cm->prev = vm->marks;
-  vm->marks = cm;
+  SgContFrame *cont = vm->cont;
+  SgContMarks *head = NULL, *tail = NULL;
+  size_t count = vm->pendingMarkFrames;
+  ASSERT(count > 0);
+#ifdef PROF_INSN
+  uintptr_t gc_count = Sg_GcCount();
+#endif
+
+  for (size_t i = 0; i < count; i++) {
+    SgContMarks *mark;
+    ASSERT(IN_STACK_P((SgObject *)cont, vm));
+    ASSERT(cont->type == NORMAL_FRAME && cont->fp != C_CONT_MARK);
+    ASSERT(cont->size >= 0);
+    mark = make_cont_marks(cont, NULL);
+    if (tail) tail->prev = mark;
+    else head = mark;
+    tail = mark;
+    cont = cont->prev;
+  }
+  tail->prev = vm->marks;
+  vm->marks = head;
+  vm->pendingMarkFrames = 0;
+#ifdef PROF_INSN
+  vm->materializedMarkFrames += count;
+  if (Sg_GcCount() != gc_count) {
+    fprintf(stderr, "MARKS_GC: materialized=%zu\n", count);
+  }
+#endif
+}
+
+static SG_INLINE void defer_cont_marks(SgVM *vm)
+{
+  if (vm->pendingMarkFrames == SIZE_MAX) materialize_cont_marks(vm);
+  vm->pendingMarkFrames++;
+#ifdef PROF_INSN
+  vm->deferredMarkPushes++;
+  if (vm->pendingMarkFrames > vm->maxPendingMarkFrames) {
+    vm->maxPendingMarkFrames = vm->pendingMarkFrames;
+  }
+#endif
+}
+
+static SG_INLINE void push_cont_marks(SgVM *vm, SgContFrame *cont)
+{
+  materialize_cont_marks(vm);
+  vm->marks = make_cont_marks(cont, vm->marks);
+}
+
+static SG_INLINE void pop_cont_marks(SgVM *vm, SgContFrame *cont)
+{
+  if (vm->pendingMarkFrames) {
+    ASSERT(cont == vm->cont && cont->type == NORMAL_FRAME);
+    ASSERT(cont->fp != C_CONT_MARK);
+    vm->pendingMarkFrames--;
+#ifdef PROF_INSN
+    vm->discardedMarkFrames++;
+#endif
+  } else if (vm->marks) {
+    vm->marks = vm->marks->prev;
+  }
 }
 
 static SG_INLINE void ** vm_new_cont(SgCContinuationProc *after, int datasize)
@@ -1188,12 +1281,6 @@ void Sg_VMPushCC(SgCContinuationProc *after, void **data, int datasize)
 static SgWord boundaryFrameMark = NOP;
 #define BOUNDARY_FRAME_MARK &boundaryFrameMark
 
-enum {
-  NORMAL_FRAME = 0,
-  BOUNDARY_FRAME = 1,
-  PROMPT_FRAME = 2
-};
-
 /* #define USE_LIGHT_WEIGHT_APPLY 1 */
 #define PUSH_CONT_REC(vm, next_pc, typ)		\
   do {						\
@@ -1205,7 +1292,12 @@ enum {
     newcont->pc = (SgWord *)next_pc;		\
     newcont->cl = CL(vm);			\
     newcont->fp = FP(vm);			\
-    push_cont_marks(vm, newcont);		\
+    if (typ == NORMAL_FRAME) {                  \
+      ASSERT(newcont->fp != C_CONT_MARK);        \
+      defer_cont_marks(vm);                     \
+    } else {                                   \
+      push_cont_marks(vm, newcont);             \
+    }                                          \
     CONT(vm) = newcont;				\
     SP(vm) += CONT_FRAME_SIZE;			\
   } while (0)
@@ -1401,6 +1493,7 @@ static SgCContinuationProc dynamic_wind_after_cc;
 
 static SgObject make_dynamic_winder(SgObject before, SgObject after)
 {
+  materialize_cont_marks(theVM);
   SgDynamicWinder *dw = SG_NEW(SgDynamicWinder);
   SG_SET_CLASS(dw, SG_CLASS_DYNAMIC_WINDER);
   dw->before = before;
@@ -1579,6 +1672,7 @@ static SgContFrame* save_a_cont(SgContFrame *c)
  */
 static void save_cont(SgVM *vm)
 {
+  materialize_cont_marks(vm);
   SgContFrame *c = CONT(vm), *prev = NULL;
   SgCStack *cstk;
   SgContinuation *ep;
@@ -1904,6 +1998,7 @@ static SgObject cont_invoke_cc(SgObject result, void **data)
   ContInvokeCtx ctx;
   SgVM *vm = theVM;
   SgContMarks *saved_marks;
+  ASSERT(vm->pendingMarkFrames == 0);
 
   ctx.op = (ContOpType)(intptr_t)data[0];
   ctx.winder_policy = (WinderPolicy)(intptr_t)data[1];
@@ -1947,6 +2042,7 @@ static SgObject cont_invoke_cc(SgObject result, void **data)
 static SgObject cont_invoke_body(ContInvokeCtx *ctx)
 {
   SgVM *vm = theVM;
+  materialize_cont_marks(vm);
 
   if (SG_PAIRP(ctx->handlers)) {
     /* Handler format: ((marks . thunk) . chain) */
@@ -2004,6 +2100,7 @@ static SgObject cont_invoke_body(ContInvokeCtx *ctx)
 static SgObject cont_invoke_complete(ContInvokeCtx *ctx)
 {
   SgVM *vm = theVM;
+  ASSERT(vm->pendingMarkFrames == 0);
 
 #ifdef HAVE_JIT
   if (Sg_JitVerbose()) {
@@ -2827,6 +2924,7 @@ SgObject Sg_VMCallCB(SgObject thunk)
 static SG_INLINE void vm_add_cont_marks(SgVM *vm, SgObject entries)
 {
   long i, len = SG_VECTOR_SIZE(entries);
+  materialize_cont_marks(vm);
   
   /* If the current mark frame is associated with a prompt frame,
      we need to create a new mark frame to avoid polluting the prompt's marks.
@@ -2881,6 +2979,7 @@ SgObject Sg_VMCallCM(SgObject entries, SgObject thunk)
 static SgObject immediate_cm(SgObject key, SgObject fallback)
 {
   SgVM *vm = theVM;
+  materialize_cont_marks(vm);
   SgContMarks *marks = vm->marks;
   
   /* "Immediate" means only the topmost frame - do NOT traverse
@@ -3000,6 +3099,7 @@ SgObject Sg_ContinuationMarks(SgObject k, SgObject tag)
 SgObject Sg_CurrentContinuationMarks(SgObject tag)
 {
   SgVM *vm = theVM;
+  materialize_cont_marks(vm);
   return continuation_marks(vm, vm->cont, vm->marks, tag);
 }
 
@@ -3045,6 +3145,7 @@ SgMarkEntry * Sg_FirstContinuationMark(SgObject k, SgObject promptTag,
 SgMarkEntry * Sg_CurrentFirstContinuationMark(SgObject promptTag, SgObject key)
 {
   SgVM *vm = theVM;
+  materialize_cont_marks(vm);
   return first_continuation_mark(vm, vm->cont, vm->marks, promptTag, key);
 }
 
@@ -3063,6 +3164,7 @@ static SgObject jit_return_addr_key = SG_FALSE;
 /* Push a new mark frame for a continuation frame (called from JIT FRAME) */
 void Sg_JitPushContMarks(SgVM *vm, SgContFrame *cont)
 {
+  ASSERT(vm->pendingMarkFrames == 0);
   SgContMarks *cm = SG_NEW(SgContMarks);
   cm->frame = cont;
   cm->entries = NULL;
@@ -3073,6 +3175,7 @@ void Sg_JitPushContMarks(SgVM *vm, SgContFrame *cont)
 /* Set JIT return address mark in the current mark frame */
 void Sg_JitSetReturnMark(SgVM *vm, void *returnAddr)
 {
+  materialize_cont_marks(vm);
   if (vm->marks && returnAddr) {
     SgMarkEntry *e = SG_NEW(SgMarkEntry);
     e->key = jit_return_addr_key;
@@ -3096,6 +3199,7 @@ void Sg_JitSetReturnMark(SgVM *vm, void *returnAddr)
  */
 void* Sg_JitGetReturnMarkForCont(SgVM *vm, SgContFrame *cont)
 {
+  materialize_cont_marks(vm);
   /* Only return mark if the current mark frame matches this continuation */
   if (vm->marks && vm->marks->frame == cont && vm->marks->entries) {
     SgMarkEntry *entry = vm->marks->entries;
@@ -3120,6 +3224,7 @@ void* Sg_JitGetReturnMark(SgVM *vm)
 /* Pop the current mark frame (called when RET pops continuation) */
 void Sg_JitPopContMarks(SgVM *vm, SgContFrame *cont)
 {
+  materialize_cont_marks(vm);
   /* Pop mark frames until we find one that doesn't match this cont frame,
      or until we run out of marks */
   while (vm->marks && vm->marks->frame == cont) {
@@ -3133,6 +3238,7 @@ void Sg_JitPopContMarks(SgVM *vm, SgContFrame *cont)
  */
 static void clear_jit_return_marks(SgVM *vm)
 {
+  materialize_cont_marks(vm);
   SgContMarks *marks = vm->marks;
   int cleared = 0;
   while (marks) {
@@ -3440,6 +3546,7 @@ static void rewind_until(SgObject target)
 void Sg_VMDefaultExceptionHandler(SgObject e)
 {
   SgVM *vm = Sg_VM();
+  materialize_cont_marks(vm);
   SgContinuation *c = vm->escapePoint;
 
   if (c) {
@@ -3554,7 +3661,7 @@ static SG_INLINE SgContFrame *skip_prompt_frame(SgVM *vm)
 /* Optimized version that takes already-computed cont */
 #define POP_CONT_DIRECT(cont__)						\
   do {									\
-    if (vm->marks) vm->marks = vm->marks->prev;				\
+    pop_cont_marks(vm, cont__);						\
     if (cont__->fp == C_CONT_MARK) {					\
       void *data__[SG_CCONT_DATA_SIZE];					\
       SgObject v__ = AC(vm);						\
@@ -3912,9 +4019,11 @@ SgObject evaluate_safe(SgObject program, SgWord *code)
   vm->cstack = &cstack;
 
  restart:
+  ASSERT(vm->pendingMarkFrames == 0);
   vm->escapeReason = SG_VM_ESCAPE_NONE;
   if (setjmp(cstack.jbuf) == 0) {
     run_loop();
+    ASSERT(vm->pendingMarkFrames == 0);
     /* RUN_FINALIZER(vm); */
     if (vm->cont == cstack.cont) {
       POP_CONT();
@@ -4505,6 +4614,7 @@ static void print_summary(SgVM *vm)
 
 static void print_frames(SgVM *vm, SgContFrame *cont)
 {
+  materialize_cont_marks(vm);
   SgObject *stack = vm->stack, *sp = SP(vm);
   SgPromptNode *node = vm->prompts;
 
@@ -4545,6 +4655,7 @@ void Sg_VMPrintFrameOf(SgVM *vm)
 static int called_instructions[INSTRUCTION_COUNT] = {0};
 static void show_inst_count(void *data)
 {
+  SgVM *vm = data;
   int i;
   for (i = 0; i < INSTRUCTION_COUNT; i++) {
     if (called_instructions[i]) {
@@ -4552,6 +4663,13 @@ static void show_inst_count(void *data)
       fprintf(stderr, "INSN: %s(%d)\n", info->name, called_instructions[i]);
     }
   }
+  ASSERT(vm->deferredMarkPushes == vm->discardedMarkFrames
+         + vm->materializedMarkFrames + vm->pendingMarkFrames);
+  fprintf(stderr, "MARKS: deferred=%" PRIu64 ", discarded=%" PRIu64
+          ", materialized=%" PRIu64 ", pending=%zu, max_pending=%zu\n",
+          vm->deferredMarkPushes, vm->discardedMarkFrames,
+          vm->materializedMarkFrames, vm->pendingMarkFrames,
+          vm->maxPendingMarkFrames);
 }
 #else
 #define COUNT_INSN(c)		/* dummy */
@@ -4675,7 +4793,7 @@ void Sg__InitVM()
 
   SG_PROCEDURE_NAME(&internal_toplevel_closure) = SG_INTERN("%internal-closure");
 #ifdef PROF_INSN
-  Sg_AddCleanupHandler(show_inst_count, NULL);
+  Sg_AddCleanupHandler(show_inst_count, rootVM);
 #endif
   sym_continuation = Sg_MakeSymbol(SG_MAKE_STRING("continuation"), FALSE);
   cont_mark_set_sym = Sg_MakeSymbol(SG_MAKE_STRING("continuation mark set"), FALSE);

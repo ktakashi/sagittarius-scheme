@@ -45,7 +45,7 @@ flowchart TD
 ```
 
 For evaluation,
-[`Sg_Eval`](../../../src/vm.c#L1001) calls the compiler, makes a closure,
+[`Sg_Eval`](../../../src/vm.c#L1032) calls the compiler, makes a closure,
 and enters `evaluate_safe`. `Sg_VMEval` instead schedules compilation and
 uses `next_eval_cc` to arrange execution in the current driver, with
 dynamic-wind callbacks managing library context.
@@ -60,7 +60,7 @@ argument/free-variable metadata and stack-space requirements.
 [§2] Wordcode and procedure dispatch
 -------------------------------------
 
-[`run_loop`](../../../src/vm.c#L4599) uses computed-goto dispatch under
+[`run_loop`](../../../src/vm.c#L4717) uses computed-goto dispatch under
 `__GNUC__`, and a switch/goto-dispatch path otherwise. Instruction bodies
 are generated from
 [`instructions.scm`](../../../src/instructions.scm) and included in that
@@ -80,7 +80,7 @@ the differences between fused instructions and their expanded sequences.
 Sources:
 [`instruction representation`](../../../src/sagittarius/private/instruction.h#L8),
 [`SgCodeBuilder`](../../../src/sagittarius/private/code.h#L56),
-[`fetch/dispatch macros`](../../../src/vm.c#L4560).
+[`fetch/dispatch macros`](../../../src/vm.c#L4678).
 
 `pc` advances when an instruction or operand is fetched. A bytecode return
 location is therefore a wordcode position, not a native return address.
@@ -147,12 +147,12 @@ The same fixed `values` array is temporarily used for **input arguments**
 by `Sg_Apply*`. That staging use is distinct from the output convention.
 Callbacks invoking other Scheme procedures must preserve all result state
 they need afterwards; the
-[`dynamic-wind body/after callbacks`](../../../src/vm.c#L1438) illustrate
+[`dynamic-wind body/after callbacks`](../../../src/vm.c#L1531) illustrate
 this explicitly.
 
 Sources:
 [`values fields and access macros`](../../../src/sagittarius/private/vm.h#L186),
-[`Sg_VMValues`](../../../src/vm.c#L435).
+[`Sg_VMValues`](../../../src/vm.c#L466).
 
 [§2] Allocation, roots, and deferred work
 ----------------------------------------
@@ -168,8 +168,8 @@ Sources:
 
 The normal allocator uses Boehm GC through
 [`Sg_malloc` / `GC_MALLOC`](../../../src/core.c#L304). VM arrays, saved
-frames, closures, and continuation metadata are allocated in traced
-memory. They carry both Scheme references and implementation pointers.
+frames, closures, and materialized continuation metadata are allocated in
+traced memory. They carry both Scheme references and implementation pointers.
 Clearing unused VM stack slots prevents obsolete references from retaining
 objects; it is not how native C activations are captured.
 
@@ -178,15 +178,35 @@ and escape points hold them. Moving saved records requires the reference
 repair in [continuation preservation](continuations.md), even though the
 ordinary object allocator itself is not a VM-frame relocation mechanism.
 
+### [§3] Deferred empty continuation marks
+
+Ordinary interpreter frames need not allocate empty mark records on push.
+`pendingMarkFrames` counts a contiguous prefix of ordinary stack frames whose
+empty records are not yet represented by `vm->marks`. Returning through that
+unobserved prefix decrements the count without touching the materialized suffix.
+
+[`materialize_cont_marks`](../../../src/vm.c#L127) constructs the missing
+records, newest first, before marks are installed/queried, frames are saved,
+native procedures are entered, or control state is inspected/replaced.
+C continuations, prompts, and C-entry boundaries remain eager. Virtual prompt
+records and the existing dense capture/restore algorithms are unchanged.
+
+Materialization preserves empty frames: immediate lookup must not borrow an
+ancestor's mark, and mark-set grouping remains observable. It can allocate
+and trigger GC, but publishes a complete rooted chain before deferred
+callbacks execute. It does not change continuation-frame size or bytecode.
+The zero- and single-frame cases are inline; larger prefixes use the iterative
+allocation helper.
+
 ### [§3] Attention checks
 
-[`CHECK_ATTENTION`](../../../src/vm.c#L4591) runs at selected instruction
+[`CHECK_ATTENTION`](../../../src/vm.c#L4709) runs at selected instruction
 boundaries, not on every dispatch. Calls, returns, branches, and certain
 allocation-related instructions contain checks; simple local references,
 for example, do not.
 
 When attention is requested, the interpreter saves a continuation and
-calls [`process_queued_requests`](../../../src/vm.c#L4098). A C
+calls [`process_queued_requests`](../../../src/vm.c#L4226). A C
 continuation preserves the accumulator and multiple results while the
 runtime processes pending finalizers and thread suspension/termination.
 
@@ -195,7 +215,7 @@ claim that GC allocation can occur only at those instruction boundaries.
 
 ### [§3] Stack traces also preserve control state
 
-[`Sg_VMAttachStackTrace`](../../../src/vm.c#L3380) calls `save_cont` when
+[`Sg_VMAttachStackTrace`](../../../src/vm.c#L3486) calls `save_cont` when
 attaching a trace to a compound condition. Frame spilling is therefore
 observable during error handling, not just explicit continuation capture
 or stack exhaustion. Trace construction relates closure/code metadata,
@@ -220,15 +240,15 @@ backend-independent native ABI.
   [`yield marker`](../../../src/jit/jit.h#L250) instead returns control to
   interpreter dispatch with VM state already arranged. The
   preserve-accumulator yield variant keeps a helper's prepared `ac`.
-- [`native return marks`](../../../src/vm.c#L3051) associate a native
+- [`native return marks`](../../../src/vm.c#L3165) associate a native
   re-entry address with a particular VM continuation frame. A raw wordcode
   return `pc` and this native address are different pieces of state.
-- [`CHECK_JIT_REENTRY_BEFORE_POP`](../../../src/vm.c#L4183) checks the
+- [`CHECK_JIT_REENTRY_BEFORE_POP`](../../../src/vm.c#L4293) checks the
   specific returning frame before its marks are removed, restores its
   stack/closure state, and invokes the re-entry trampoline. A heap frame
   still requires copying its saved slots back to the VM stack.
 - Continuation-splicing completion paths explicitly
-  [`clear native return marks and returnAddr`](../../../src/vm.c#L2022)
+  [`clear native return marks and returnAddr`](../../../src/vm.c#L2127)
   when the continuation topology changes.
 - [`jitContext`](../../../src/sagittarius/private/vm.h#L316) holds
   backend bookkeeping, including saved VM pointers and a re-entry address.

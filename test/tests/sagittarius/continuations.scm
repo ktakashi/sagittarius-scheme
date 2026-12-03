@@ -1,5 +1,6 @@
 (import (rnrs)
 	(sagittarius continuations)
+	(only (sagittarius) gc)
 	(srfi :64))
 
 (test-begin "Continuations")
@@ -621,4 +622,60 @@
 				 (lambda ()
 					; 'n mark accessed in continuation
 				   (continuation-mark-set-first #f 'n)))))))))
+
+(let ()
+  (define key (make-continuation-mark-key))
+  (define (walk n thunk)
+    (if (zero? n) (thunk) (+ 1 (walk (- n 1) thunk))))
+
+  (test-equal "empty frames do not borrow an immediate ancestor mark"
+              '(32 missing (outer) outer)
+              (with-continuation-mark key 'outer
+                (let ((observed #f))
+                  (let ((n (walk 32
+                             (lambda ()
+                               (set! observed
+                                     (list
+                                      (call-with-immediate-continuation-mark
+                                       key values 'missing)
+                                      (continuation-mark-set->list #f key)))
+                               0))))
+                    (list n (car observed) (cadr observed)
+                          (continuation-mark-set-first #f key))))))
+
+  (test-equal "installing a mark materializes only its own frame"
+              '(16 (inner outer) outer)
+              (with-continuation-mark key 'outer
+                (let ((observed #f))
+                  (let ((n (walk 16
+                             (lambda ()
+                               (with-continuation-mark key 'inner
+                                 (begin
+                                   (set! observed
+                                         (continuation-mark-set->list #f key))
+                                   0))))))
+                    (list n observed
+                          (continuation-mark-set-first #f key))))))
+
+  (test-assert "repeated mark snapshots preserve empty frame grouping"
+               (with-continuation-mark key 'outer
+                 (let loop ((previous #f))
+                   (let ((current (current-continuation-marks)))
+                     (if previous
+                         (equal? (vector-ref previous 1)
+                                 (vector-ref current 1))
+                         (loop current))))))
+
+  (test-equal "marks survive spilling an unmarked stack and collection"
+              '(4096 (outer) outer)
+              (with-continuation-mark key 'outer
+                (let ((observed #f))
+                  (let ((n (walk 4096
+                             (lambda ()
+                               (gc)
+                               (set! observed
+                                     (continuation-mark-set->list #f key))
+                               0))))
+                    (list n observed
+                          (continuation-mark-set-first #f key)))))))
 (test-end)

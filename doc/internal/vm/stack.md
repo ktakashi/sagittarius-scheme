@@ -12,7 +12,7 @@
 
 The register set lives in
 [`SgVM`](../../../src/sagittarius/private/vm.h#L261); the interpreter's
-[`PC`, `AC`, `CL`, `FP`, `SP`, and `CONT` macros](../../../src/vm.c#L412)
+[`PC`, `AC`, `CL`, `FP`, `SP`, and `CONT` macros](../../../src/vm.c#L443)
 access those fields directly.
 
 | Register | Interpretation |
@@ -29,7 +29,7 @@ values. Locals are indexed upwards from `fp`; `INDEX(sp, 0)` addresses the
 last occupied slot. Multiple results also use VM fields outside this stack,
 as described under [execution state](execution.md).
 
-[`Sg_NewVM`](../../../src/vm.c#L304) allocates
+[`Sg_NewVM`](../../../src/vm.c#L346) allocates
 `SG_VM_STACK_SIZE` slots, currently 10,000. The normal
 [`thread_entry`](../../../ext/threads/threads.c#L77) path also uses a
 heap-allocated array; its alternative `alloca` path is disabled. Neither
@@ -71,7 +71,7 @@ This is the ordinary in-stack case, not a universal adjacency rule.
 `cont` may instead refer to a heap frame.
 
 Sources:
-[`PUSH_CONT_REC`](../../../src/vm.c#L1198),
+[`PUSH_CONT_REC`](../../../src/vm.c#L1285),
 [`FRAME`, `CALL`, and local-call instructions](../../../src/instructions.scm#L476),
 [`pass5/normal-call`](../../../boot/lib/pass5.scm#L932).
 
@@ -113,16 +113,16 @@ at `(SgObject *)frame + CONT_FRAME_SIZE`. This differs from saved Scheme
 slots in `env`.
 
 Sources:
-[`vm_new_cont` and frame constructors](../../../src/vm.c#L1144),
-[`frame-kind tests and save_a_cont`](../../../src/vm.c#L1533).
+[`vm_new_cont` and frame constructors](../../../src/vm.c#L1248),
+[`frame-kind tests and save_a_cont`](../../../src/vm.c#L1626).
 
 [§2] Returning
 ---------------
 
-[`RET_INSN`](../../../src/vm.c#L4160) first skips prompt records, removing
+[`RET_INSN`](../../../src/vm.c#L4269) first skips prompt records, removing
 their prompt/mark bookkeeping. It returns from the interpreter loop if
 the next record is a C-entry boundary or there is no record. Otherwise,
-[`POP_CONT_DIRECT`](../../../src/vm.c#L3555) handles the return:
+[`POP_CONT_DIRECT`](../../../src/vm.c#L3662) handles the return:
 
 | Record location/kind | Restoration |
 | -------------------- | ----------- |
@@ -130,28 +130,33 @@ the next record is a C-entry boundary or there is no record. Otherwise,
 | Heap Scheme frame | Set `fp = sp = stack`; copy `size` slots from `env` into the stack; restore `pc` and `cl`; advance `cont`. |
 | C continuation, stack or heap | Copy its payload to a temporary C array; unlink the record; restore `cl`; arrange a default `RET`; call `after(ac, data)` and put its return value in `ac`. |
 
-The ordinary pop also removes a mark-chain entry. In native-enabled builds,
-a frame-specific native re-entry check occurs before this pop; see
-[execution](execution.md).
+For an ordinary unobserved frame, the pop decrements `pendingMarkFrames`
+instead of removing a mark-chain entry. Once the prefix has been materialized,
+the existing dense mark pop applies. C/prompt/boundary records are eager, and
+tail calls do not change the pending count. See
+[deferred marks](execution.md) for the observation/capture boundaries.
+
+In native-enabled builds, a frame-specific native re-entry check occurs before
+this pop and may require dense marks.
 
 Heap restoration copies slots back to a working stack; it does not move or
 consume the saved heap record. The same saved Scheme return state can
 therefore be used again.
 
 Initialization is a special case:
-[`Sg_SetVMStack`](../../../src/vm.c#L304) initially points `cont` at the
+[`Sg_SetVMStack`](../../../src/vm.c#L334) initially points `cont` at the
 stack base. Frame walkers must account for the sentinel/cyclic bottom
 shapes recognized by
-[`bottom_cont_frame_p`](../../../src/vm.c#L1677), rather than assuming
+[`bottom_cont_frame_p`](../../../src/vm.c#L1771), rather than assuming
 every chain ends at `NULL`.
-[`evaluate_safe`](../../../src/vm.c#L3917) also contains a compatibility
+[`evaluate_safe`](../../../src/vm.c#L3997) also contains a compatibility
 case for a two-frame boundary cycle.
 
 [§2] Tail calls and lexical bindings
 ------------------------------------
 
 For a tail call, the compiler omits `FRAME`. `TAIL_CALL` uses
-[`shift_args`](../../../src/vm.c#L4051) to copy the outgoing argument block
+[`shift_args`](../../../src/vm.c#L4160) to copy the outgoing argument block
 from the top of the stack down to the current `fp`. It then enters general
 call dispatch with the existing `cont`. The callee returns to the current
 procedure's caller.
@@ -179,7 +184,7 @@ Sources:
 [§2] Stack exhaustion is spilling, not buffer growth
 ---------------------------------------------------
 
-Despite its name, [`expand_stack`](../../../src/vm.c#L1639) does not
+Despite its name, [`expand_stack`](../../../src/vm.c#L1733) does not
 allocate a larger stack array:
 
 ```mermaid
@@ -192,7 +197,12 @@ flowchart TD
     Check --> Save --> Move --> Reset --> Clear
 ```
 
-[`CHECK_STACK`](../../../src/vm.c#L1137) is used at call sites and other
+`save_cont` first materializes any deferred empty mark prefix. Its existing
+forwarding pass can then repair mark-frame pointers along with prompts,
+escape points, and C-stack references; no pending count describes relocated
+frames.
+
+[`CHECK_STACK`](../../../src/vm.c#L1168) is used at call sites and other
 reservation points. General closure calls use the code builder's
 `maxStack` metadata; the compiler calculates per-closure requirements in
 [`pass5/compile-lambda`](../../../boot/lib/pass5.scm#L530).
@@ -209,5 +219,5 @@ Important consequences:
   contiguous argument block. The check spills once; it is not a general
   grow-and-retry allocator.
 - Although `Sg_SetVMStack` accepts a size, the current
-  [`IN_STACK_P`](../../../src/vm.c#L425) test uses `SG_VM_STACK_SIZE`.
+  [`IN_STACK_P`](../../../src/vm.c#L456) test uses `SG_VM_STACK_SIZE`.
   The normal allocation and membership convention must remain consistent.
