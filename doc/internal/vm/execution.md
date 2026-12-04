@@ -45,7 +45,7 @@ flowchart TD
 ```
 
 For evaluation,
-[`Sg_Eval`](../../../src/vm.c#L1032) calls the compiler, makes a closure,
+[`Sg_Eval`](../../../src/vm.c#L1056) calls the compiler, makes a closure,
 and enters `evaluate_safe`. `Sg_VMEval` instead schedules compilation and
 uses `next_eval_cc` to arrange execution in the current driver, with
 dynamic-wind callbacks managing library context.
@@ -60,7 +60,7 @@ argument/free-variable metadata and stack-space requirements.
 [§2] Wordcode and procedure dispatch
 -------------------------------------
 
-[`run_loop`](../../../src/vm.c#L4717) uses computed-goto dispatch under
+[`run_loop`](../../../src/vm.c#L4743) uses computed-goto dispatch under
 `__GNUC__`, and a switch/goto-dispatch path otherwise. Instruction bodies
 are generated from
 [`instructions.scm`](../../../src/instructions.scm) and included in that
@@ -152,7 +152,7 @@ this explicitly.
 
 Sources:
 [`values fields and access macros`](../../../src/sagittarius/private/vm.h#L186),
-[`Sg_VMValues`](../../../src/vm.c#L466).
+[`Sg_VMValues`](../../../src/vm.c#L490).
 
 [§2] Allocation, roots, and deferred work
 ----------------------------------------
@@ -185,11 +185,11 @@ Ordinary interpreter frames need not allocate empty mark records on push.
 empty records are not yet represented by `vm->marks`. Returning through that
 unobserved prefix decrements the count without touching the materialized suffix.
 
-[`materialize_cont_marks`](../../../src/vm.c#L127) constructs the missing
+[`materialize_cont_marks`](../../../src/vm.c#L146) constructs the missing
 records, newest first, before marks are installed/queried, frames are saved,
 native procedures are entered, or control state is inspected/replaced.
-C continuations, prompts, and C-entry boundaries remain eager. Virtual prompt
-records and the existing dense capture/restore algorithms are unchanged.
+C continuations, prompts, and C-entry boundaries remain eager. Mark queries
+still receive the dense logical chain, including virtual prompt records.
 
 Materialization preserves empty frames: immediate lookup must not borrow an
 ancestor's mark, and mark-set grouping remains observable. It can allocate
@@ -198,15 +198,21 @@ callbacks execute. It does not change continuation-frame size or bytecode.
 The zero- and single-frame cases are inline; larger prefixes use the iterative
 allocation helper.
 
+Full capture shares a frozen mark root after frame preservation. Shared mark
+entries are persistent; exclusive live entries retain in-place updates. A live
+write detaches a frozen current wrapper rather than changing saved state.
+These ownership rules do not add work to unobserved
+ordinary pushes/pops; see [shared mark state](continuations.md).
+
 ### [§3] Attention checks
 
-[`CHECK_ATTENTION`](../../../src/vm.c#L4709) runs at selected instruction
+[`CHECK_ATTENTION`](../../../src/vm.c#L4735) runs at selected instruction
 boundaries, not on every dispatch. Calls, returns, branches, and certain
 allocation-related instructions contain checks; simple local references,
 for example, do not.
 
 When attention is requested, the interpreter saves a continuation and
-calls [`process_queued_requests`](../../../src/vm.c#L4226). A C
+calls [`process_queued_requests`](../../../src/vm.c#L4248). A C
 continuation preserves the accumulator and multiple results while the
 runtime processes pending finalizers and thread suspension/termination.
 
@@ -215,7 +221,7 @@ claim that GC allocation can occur only at those instruction boundaries.
 
 ### [§3] Stack traces also preserve control state
 
-[`Sg_VMAttachStackTrace`](../../../src/vm.c#L3486) calls `save_cont` when
+[`Sg_VMAttachStackTrace`](../../../src/vm.c#L3517) calls `save_cont` when
 attaching a trace to a compound condition. Frame spilling is therefore
 observable during error handling, not just explicit continuation capture
 or stack exhaustion. Trace construction relates closure/code metadata,
@@ -243,7 +249,7 @@ backend-independent native ABI.
 - [`native return marks`](../../../src/vm.c#L3165) associate a native
   re-entry address with a particular VM continuation frame. A raw wordcode
   return `pc` and this native address are different pieces of state.
-- [`CHECK_JIT_REENTRY_BEFORE_POP`](../../../src/vm.c#L4293) checks the
+- [`CHECK_JIT_REENTRY_BEFORE_POP`](../../../src/vm.c#L4366) checks the
   specific returning frame before its marks are removed, restores its
   stack/closure state, and invokes the re-entry trampoline. A heap frame
   still requires copying its saved slots back to the VM stack.

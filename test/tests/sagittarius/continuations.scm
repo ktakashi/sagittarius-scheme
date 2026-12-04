@@ -678,4 +678,80 @@
                                0))))
                     (list n observed
                           (continuation-mark-set-first #f key)))))))
+
+(for-each
+ (lambda (capture)
+   (let ((key (make-continuation-mark-key)))
+     (define captures
+       (call/prompt
+        (lambda ()
+          (let loop ((n 0) (saved '()))
+            (if (= n 3)
+                (reverse saved)
+                (with-continuation-mark key n
+                  (let ((k (capture values)))
+                    (loop (+ n 1) (cons k saved)))))))))
+     (test-equal "captures isolate same-frame mark replacement"
+                 '((0) (1) (2))
+                 (map (lambda (k)
+                        (continuation-mark-set->list (continuation-marks k) key))
+                      captures))))
+ (list call/cc call/comp call/delim-cc))
+
+(let ((k (with-continuation-marks
+             (['snapshot-a 'first] ['snapshot-b 'second]
+              ['snapshot-a 'last] ['snapshot-false #f])
+           (call/cc values))))
+  (test-equal "batch replacement preserves entry order and false values"
+              '((snapshot-false . #f) (snapshot-b . second) (snapshot-a . last))
+              (find (lambda (frame) (assq 'snapshot-a frame))
+                    (vector-ref (continuation-marks k) 1))))
+
+(let* ((key (make-continuation-mark-key))
+       (value (vector 'before))
+       (k (with-continuation-mark key value (call/cc values))))
+  (vector-set! value 0 'after)
+  (test-eq "captured mark values retain object identity"
+           value (continuation-mark-set-first (continuation-marks k) key))
+  (test-equal "mark snapshots do not clone mutable values"
+              '#(after)
+              (continuation-mark-set-first (continuation-marks k) key)))
+
+(let ((key (make-continuation-mark-key)))
+  (define (snapshot value)
+    (with-continuation-mark key value (call/cc values)))
+  (define (rewrite k value)
+    (call/cc
+     (lambda (return)
+       (call-in-continuation
+        k
+        (lambda ()
+          (with-continuation-mark key value
+            (return (call/cc values))))))))
+  (let* ((a (snapshot 'a))
+         (b (snapshot 'b))
+         (c (rewrite a 'c))
+         (d (rewrite a 'd)))
+    (test-equal "resuming and changing marks preserves sibling snapshots"
+                '(a b c d)
+                (map (lambda (k)
+                       (continuation-mark-set-first (continuation-marks k) key))
+                     (list a b c d)))))
+
+(let ((key (make-continuation-mark-key))
+      (saved #f))
+  (define (walk n)
+    (if (zero? n)
+        (begin
+          (set! saved (call/cc values))
+          (gc)
+          0)
+        (+ 1 (walk (- n 1)))))
+  (test-equal "a shared snapshot survives further spilling and collection"
+              8192
+              (with-continuation-mark key 'preserved
+                (+ (walk 4096) (walk 4096))))
+  (test-equal "spilled snapshot retains its mark bindings"
+              '(preserved)
+              (continuation-mark-set->list (continuation-marks saved) key)))
 (test-end)
