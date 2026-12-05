@@ -206,10 +206,32 @@ The normal body-return path also preserves multiple result values while
 the `after` thunk runs.
 
 For a continuation transfer,
-[`throw_cont_compute_handlers`](../../../src/vm.c#L2473) compares the
+[`throw_cont_compute_handlers`](../../../src/vm.c#L2477) compares the
 current and target winder contexts. For a full transfer it arranges
 leaving thunks from inner to outer and entering thunks from outer to
 inner, excluding shared winders.
+
+For a full transfer (`prompt == NULL`), identical current and captured
+winder-list objects need no transition. The helper returns `SG_NIL` before
+`remove_common_winders`: this stage takes constant work, traverses no chain,
+allocates no transition bookkeeping, and schedules no thunks. Identity includes
+the empty list; distinct lists still use the existing algorithm, even when
+their contents match.
+
+This skips only handler construction. Barrier checks and native-boundary
+unwinding still precede it; completion still installs captured frames and
+marks, rebuilds prompts, and delivers every supplied value. Identical winders
+do not imply identical marks, parameters, or result values. Prompt-specific
+transfers and the separate `call_in_cont_compute_handlers` policy are unchanged.
+Eligibility uses the initialized prompt argument, not the continuation kind:
+temporary abort contexts initialize only selected continuation fields.
+
+`PROF_INSN` builds report `WINDERS:` hit, nonempty-hit, fallback, and observed
+process-byte counters. The byte counter surrounds only the eligible helper
+branch and observes the process-wide allocator; a zero-allocation assertion
+requires a single Scheme mutator and positive hit counts. It says nothing
+about allocation elsewhere in invocation. Normal builds contain none of this
+instrumentation.
 
 [`cont_invoke_body` and `cont_invoke_cc`](../../../src/vm.c#L1902)
 run those thunks one at a time using `Sg_VMApply0` and a saved C

@@ -299,6 +299,10 @@ SgVM* Sg_NewThreadVM(SgVM *proto, SgObject name)
   v->detachedMarkFrames = 0;
   v->savedContFrames = 0;
   v->stackSpills = 0;
+  v->winderNoopHits = 0;
+  v->winderNoopNonemptyHits = 0;
+  v->winderFallbackCalls = 0;
+  v->winderNoopObservedProcessBytes = 0;
 #endif
 
   v->dynamicWinders = SG_NIL;
@@ -2476,9 +2480,26 @@ static SgObject throw_cont_compute_handlers(SgContinuation *c,
 {
   SgObject current = vm->dynamicWinders;
   SgObject escapes = c->winders;
-  SgObject target = remove_common_winders(current, escapes);
+  SgObject target;
   SgObject h = SG_NIL, t = SG_NIL, p;
+#ifdef PROF_INSN
+  size_t bytes = Sg_GetTotalBytes();
+#endif
 
+  /* A NULL prompt identifies a full transfer here. */
+  if (prompt == NULL && current == escapes) {
+#ifdef PROF_INSN
+    vm->winderNoopHits++;
+    if (SG_PAIRP(current)) vm->winderNoopNonemptyHits++;
+    vm->winderNoopObservedProcessBytes += Sg_GetTotalBytes() - bytes;
+#endif
+    return SG_NIL;
+  }
+#ifdef PROF_INSN
+  vm->winderFallbackCalls++;
+#endif
+
+  target = remove_common_winders(current, escapes);
   if (prompt) target = take_prompt_winders(prompt, target);
 
   /* When the continuation is partial continuation,
@@ -4696,6 +4717,10 @@ static void show_inst_count(void *data)
           ", detached=%" PRIu64 ", saved_frames=%" PRIu64 ", spills=%" PRIu64 "\n",
           vm->markSnapshots, vm->sharedMarkFrames, vm->detachedMarkFrames,
           vm->savedContFrames, vm->stackSpills);
+  fprintf(stderr, "WINDERS: noop=%" PRIu64 ", nonempty=%" PRIu64
+          ", fallback=%" PRIu64 ", observed_process_bytes=%" PRIu64 "\n",
+          vm->winderNoopHits, vm->winderNoopNonemptyHits,
+          vm->winderFallbackCalls, vm->winderNoopObservedProcessBytes);
 }
 #else
 #define COUNT_INSN(c)		/* dummy */

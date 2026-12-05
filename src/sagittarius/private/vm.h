@@ -382,6 +382,10 @@ struct SgVMRec
   uint64_t detachedMarkFrames;
   uint64_t savedContFrames;
   uint64_t stackSpills;
+  uint64_t winderNoopHits;
+  uint64_t winderNoopNonemptyHits;
+  uint64_t winderFallbackCalls;
+  uint64_t winderNoopObservedProcessBytes;
 #endif
 };
 

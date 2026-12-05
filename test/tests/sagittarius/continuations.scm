@@ -754,4 +754,80 @@
   (test-equal "spilled snapshot retains its mark bindings"
               '(preserved)
               (continuation-mark-set->list (continuation-marks saved) key)))
+(let ()
+  (define (invoke-same-context n)
+    (let ((resume #f) (remaining n))
+      (call/cc
+       (lambda (done)
+         (call/cc (lambda (k) (set! resume k)))
+         (if (zero? remaining)
+             (done n)
+             (begin
+               (set! remaining (- remaining 1))
+               (resume #f)))))))
+
+  (test-equal "full invocation with identical empty winders"
+              8
+              (call-in-initial-continuation
+               (lambda () (invoke-same-context 8))))
+
+  (let ((events '()) (answer #f))
+    (define (record event) (set! events (cons event events)))
+    (dynamic-wind
+        (lambda () (record 'outer-before))
+        (lambda ()
+          (dynamic-wind
+              (lambda () (record 'middle-before))
+              (lambda ()
+                (dynamic-wind
+                    (lambda () (record 'inner-before))
+                    (lambda () (set! answer (invoke-same-context 8)))
+                    (lambda () (record 'inner-after))))
+              (lambda () (record 'middle-after))))
+        (lambda () (record 'outer-after)))
+    (test-equal "identical nonempty winders have only lifecycle effects"
+                '(8 (outer-before middle-before inner-before
+                     inner-after middle-after outer-after))
+                (list answer (reverse events))))
+
+  (let ((events '()) (answer #f))
+    (define (record event) (set! events (cons event events)))
+    (define (shared-after) (record 'after))
+    (dynamic-wind
+        (lambda () (record 'outer-before))
+        (lambda ()
+          (dynamic-wind
+              (lambda () (record 'inner-before))
+              (lambda () (set! answer (invoke-same-context 8)))
+              shared-after))
+        shared-after)
+    (test-equal "identical winders do not deduplicate normal after calls"
+                '(8 (outer-before inner-before after after))
+                (list answer (reverse events)))))
+
+(let ((key (make-continuation-mark-key))
+      (resume #f) (phase 0) (observed '()))
+  (with-continuation-mark key 'captured
+    (let ((value (call/cc (lambda (k) (set! resume k) 'first))))
+      (set! observed
+            (cons (list value (continuation-mark-set-first #f key)) observed))
+      (unless (= phase 2)
+        (set! phase (+ phase 1))
+        (gc)
+        (with-continuation-mark key 'live (resume phase)))))
+  (test-equal "identical winders still restore captured marks on every shot"
+              '((first captured) (1 captured) (2 captured))
+              (reverse observed)))
+
+(for-each
+ (lambda (expected)
+   (test-equal "full invocation delivers every value with identical winders"
+               expected
+               (call-with-values
+                   (lambda () (call/cc (lambda (k) (apply k expected))))
+                 list)))
+ (list '() '(1) '(1 2 3)
+       (do ((i 39 (- i 1)) (result '() (cons i result)))
+           ((< i 0) result))))
+
 (test-end)
