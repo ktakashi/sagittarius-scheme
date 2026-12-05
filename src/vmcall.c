@@ -162,6 +162,7 @@
   proctype = SG_PROCEDURE_TYPE(AC(vm));
   switch (proctype) {
   case SG_PROC_SUBR: {
+    materialize_cont_marks(vm);
     CL(vm) = AC(vm);
     PC(vm) = PC_TO_RETURN;
     /* 
@@ -201,6 +202,7 @@
 		  UC("VM: Executing JIT code for %A FP=%p FP[0]=%A\n"),
 		  SG_CODE_BUILDER_NAME(cb), FP(vm), FP(vm)[0]);
       }
+      materialize_cont_marks(vm);
       jitResult = jitFunc(vm, cl);
       /* For YIELD_PRESERVE_AC, the helper already set vm->ac correctly.
        * Don't overwrite it. For other cases, store the result to AC. */
@@ -411,6 +413,7 @@
   /* not used... */
  /* DO_METHOD_CALL: */
   if (proctype == SG_PROC_GENERIC) {
+    materialize_cont_marks(vm);
     /* we have no applicable methods */
 #if defined(APPLY_CALL)
     SgObject args = POP(SP(vm));
@@ -433,6 +436,7 @@
   /* ASSERT(proctype = SG_PROC_METHOD); */
   /* ASSERT(!SG_FALSEP(nm)); */
   if (SG_SUBRP(SG_METHOD_PROCEDURE(AC(vm)))) {
+    materialize_cont_marks(vm);
     /* C-defined method */
     SgObject subr = SG_METHOD_PROCEDURE(AC(vm));
     ADJUST_ARGUMENT_FRAME(AC(vm), argc);
