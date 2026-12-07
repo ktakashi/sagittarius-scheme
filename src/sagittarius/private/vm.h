@@ -233,6 +233,7 @@ typedef struct SgPromptNodeRec
   struct SgPromptNodeRec *next;
 } SgPromptNode;
 
+/* Shared entry chains are immutable; Scheme keys and values are not copied. */
 typedef struct SgMarkEntryRec {
   SgObject key;
   SgObject value;
@@ -243,6 +244,8 @@ struct SgContMarksRec {
   SgContFrame *frame;
   SgMarkEntry *entries;
   struct SgContMarksRec *prev;
+  int sharedP;                 /* Shared suffixes have stable frames and are immutable. */
+  int entriesSharedP;          /* Entries may be shared without sharing this wrapper. */
 };
 
 typedef struct {
@@ -368,6 +371,22 @@ struct SgVMRec
      if it's not available then #f is set. */
   SgObject sandbox;
   SgObject kernel;		/* Kernel of this VM */
+  size_t pendingMarkFrames;
+#ifdef PROF_INSN
+  uint64_t deferredMarkPushes;
+  uint64_t discardedMarkFrames;
+  uint64_t materializedMarkFrames;
+  size_t maxPendingMarkFrames;
+  uint64_t markSnapshots;
+  uint64_t sharedMarkFrames;
+  uint64_t detachedMarkFrames;
+  uint64_t savedContFrames;
+  uint64_t stackSpills;
+  uint64_t winderNoopHits;
+  uint64_t winderNoopNonemptyHits;
+  uint64_t winderFallbackCalls;
+  uint64_t winderNoopObservedProcessBytes;
+#endif
 };
 
 /*
