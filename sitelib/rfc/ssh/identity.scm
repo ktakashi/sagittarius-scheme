@@ -66,12 +66,22 @@
 (define (ssh-read-openssh-public-key-file file)
   (call-with-input-file file ssh-read-openssh-public-key))
 (define (ssh-read-openssh-public-key in)
-  ;; for now doing the easiest way
-  ;; TODO should we put validation?
-  (let ((components (string-split (get-string-all in) #/\s+/)))
-    (ssh-read-public-key
-     (open-bytevector-input-port
-      (base64-decode-string (cadr components) :transcoder #f)))))
+  (let* ((components (string-split (get-string-all in) #/\s+/))
+	 (name (car components))
+	 (encoded (cadr components))
+	 (blob (base64-decode-string encoded :transcoder #f))
+	 (key (ssh-message-bytevector->public-key blob)))
+    (when (or (string-prefix? "ssh-mldsa-" name) (ml-dsa-public-key? key))
+      (unless (and (ml-dsa-public-key? key)
+		   (string=? name (ssh-mldsa-key-algorithm key)))
+	(error 'ssh-read-openssh-public-key
+	       "ML-DSA public key algorithm mismatch" name))
+      ;; The shared base64 decoder ignores invalid characters and padding.
+      (unless (string=? encoded
+			(utf8->string (base64-encode blob :line-width #f)))
+	(error 'ssh-read-openssh-public-key
+	       "invalid ML-DSA public key base64" name)))
+    key))
 
 ;; this is a bit too much one specific implementation but 
 ;; but OpenSSH is defact SSH implementation anyway, so 

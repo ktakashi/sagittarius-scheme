@@ -84,7 +84,10 @@
 			  +public-key-ecdsa-sha2-nistb409+
 			  +public-key-ecdsa-sha2-nistt571+
 			  +public-key-rsa-sha2-512+
-			  +public-key-rsa-sha2-256+)))
+			  +public-key-rsa-sha2-256+
+			  +public-key-ssh-mldsa-44+
+			  +public-key-ssh-mldsa-65+
+			  +public-key-ssh-mldsa-87+)))
 		  ;; skip length
 		  4))
 	;; not sure if this makes our life easier...
