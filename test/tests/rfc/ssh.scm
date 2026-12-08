@@ -9,6 +9,7 @@
 	(sagittarius socket)
 	(sagittarius crypto digests)
 	(sagittarius crypto keys)
+	(sagittarius crypto math ec)
 	(util concurrent)
 	(clos user)
 	(srfi :18)
@@ -76,6 +77,100 @@
   (report-error e))
 
 (test-begin "SSH")
+
+(test-group "hybrid KEX algorithms"
+  (for-each
+   (lambda (entry)
+     (let ((name (car entry)))
+       (test-equal name (cdr entry)
+	 (call-with-values (lambda () (ssh-hybrid-parse-kex-name name)) list))))
+   (list (list +kex-mlkem768x25519-sha256+
+	       *key:ml-kem-768* *key:ecdh* x25519-curve-parameter *digest:sha-256*)
+	 (list +kex-mlkem768nistp256-sha256+
+	       *key:ml-kem-768* *key:ecdsa* *ec-parameter:p256* *digest:sha-256*)
+	 (list +kex-mlkem1024nistp384-sha384+
+	       *key:ml-kem-1024* *key:ecdsa* *ec-parameter:p384* *digest:sha-384*)
+	 (list "mlkem1024nistp256-sha384"
+	       *key:ml-kem-1024* *key:ecdsa* *ec-parameter:p256* *digest:sha-384*)))
+  (for-each
+   (lambda (name)
+     (test-error name assertion-violation? (ssh-hybrid-parse-kex-name name)))
+   '("mlkem768-x25519-sha256" "mlkem999x25519-sha256"
+     "mlkem768unknown-sha256" "mlkem768x25519-unknown"
+     "mlkem768x25519-sha256-extra"))
+  (let ((pq (make-bytevector 32 1))
+	(classical (make-bytevector 48 2)))
+    (test-equal "P-384 combines 32-byte ML-KEM and 48-byte ECDH secrets"
+      (digest-message (make-message-digest *digest:sha-384*)
+		      (bytevector-append pq classical))
+      (ssh-hybrid-combine-secrets pq classical +kex-mlkem1024nistp384-sha384+))
+    (test-equal "P-384 exchange hash uses SHA-384"
+      (digest-message (make-message-digest *digest:sha-384*) #vu8(1 2 3))
+      (digest-message (ssh-kex-digest +kex-mlkem1024nistp384-sha384+) #vu8(1 2 3)))
+    (test-error "P-384 rejects a truncated classical secret" condition?
+      (ssh-hybrid-combine-secrets pq (make-bytevector 32 2)
+				  +kex-mlkem1024nistp384-sha384+)))
+  (for-each
+   (lambda (entry)
+     (let ((name (car entry))
+	   (pk-size (cadr entry))
+	   (ct-size (caddr entry))
+	   (ec-size (cadddr entry)))
+       (for-each
+	(lambda (split pq-size)
+	  (for-each
+	   (lambda (point)
+	     (let* ((pq (make-bytevector pq-size 1))
+		    (payload (bytevector-append pq point)))
+	       (test-equal "hybrid components retain both original encodings"
+		 (list pq point)
+		 (call-with-values (lambda () (split payload name)) list))
+	       (test-error "hybrid rejects a truncated component" condition?
+		 (split (bytevector-copy payload 0 (- (bytevector-length payload) 1))
+			name))
+	       (test-error "hybrid rejects trailing component bytes" condition?
+		 (split (bytevector-append payload #vu8(0)) name))))
+	   (if (= ec-size 32)
+	       (list (make-bytevector 32 2))
+	       (let ((size (div (- ec-size 1) 2)))
+		 (list (bytevector-append #vu8(4) (make-bytevector (- ec-size 1) 2))
+		       (bytevector-append #vu8(2) (make-bytevector size 2))
+		       (bytevector-append #vu8(3) (make-bytevector size 2)))))))
+	(list ssh-hybrid-client-init-components ssh-hybrid-server-reply-components)
+	(list pk-size ct-size))))
+   (list (list +kex-mlkem768x25519-sha256+ 1184 1088 32)
+	 (list +kex-mlkem768nistp256-sha256+ 1184 1088 65)
+	 (list +kex-mlkem1024nistp384-sha384+ 1568 1568 97)))
+  (for-each
+   (lambda (curve)
+     (let* ((kp (generate-key-pair *key:ecdsa* :ec-parameter curve))
+	    (private (key-pair-private kp))
+	    (public (key-pair-public kp))
+	    (Q (ecdsa-public-key-Q public))
+	    (p (ec-field-fp-p (elliptic-curve-field (ec-parameter-curve curve))))
+	    (raw (export-public-key public (public-key-format raw)))
+	    (size (div (- (bytevector-length raw) 1) 2))
+	    (compressed
+	     (bytevector-append (if (odd? (ec-point-y Q)) #vu8(3) #vu8(2))
+				(bytevector-copy raw 1 (+ size 1)))))
+       (test-equal "compressed NIST point produces the same fixed-width secret"
+	 (calculate-key-agreement *key:ecdh* private public)
+	 (ssh-hybrid-calculate-key-agreement
+	  private (generate-public-key *key:ecdsa* compressed curve)))
+       (test-error "NIST point outside the curve is rejected" condition?
+	 (ssh-hybrid-calculate-key-agreement
+	  private (generate-public-key *key:ecdsa*
+		    (bytevector-append #vu8(4) (make-bytevector (* 2 size) 0))
+		    curve)))
+       (test-error "NIST coordinate outside the field is rejected" condition?
+	 (ssh-hybrid-calculate-key-agreement
+	  private (make <ecdsa-public-key> :parameter curve
+		    :Q (make-ec-point (+ p (ec-point-x Q)) (ec-point-y Q)))))))
+   (list *ec-parameter:p256* *ec-parameter:p384*))
+  (test-error "X25519 low-order point is rejected" condition?
+    (ssh-hybrid-calculate-key-agreement
+     (key-pair-private (generate-key-pair *key:x25519*))
+     (generate-public-key *key:x25519* (make-bytevector 32 0)))))
 
 ;; Hybrid KEX wire format and secret combination
 (test-group "hybrid KEX encoding"
@@ -259,6 +354,8 @@
 			+kex-ecdh-sha2-nistb409+
 			+kex-ecdh-sha2-nistt571+
 			+kex-mlkem768x25519-sha256+
+			+kex-mlkem768nistp256-sha256+
+			+kex-mlkem1024nistp384-sha384+
 			+kex-curve25519-sha256+
 			+kex-curve448-sha512+))
 	(set! client-kex-list save)

@@ -1,6 +1,6 @@
 ;;; -*- mode:scheme; coding:utf-8; -*-
 ;;;
-;;; rfc/ssh/client/kex/mlkem.scm - SSH ML-KEM/X25519 hybrid key exchange
+;;; rfc/ssh/client/kex/mlkem.scm - SSH ML-KEM/ECDH hybrid key exchange
 ;;;
 ;;;   Copyright (c) 2026  Sagittarius contributors.
 ;;;
@@ -45,13 +45,14 @@
 
 (define-method ssh-client-exchange-kex-message
   ((name (member ssh-hybrid-kex-names)) transport client-packet server-packet)
-  (let ((mlkem-key-pair (generate-key-pair *key:ml-kem-768*)))
+  (let*-values (((kem scheme curve digest) (ssh-hybrid-parse-kex-name name))
+		((mlkem-key-pair) (generate-key-pair kem)))
     (dynamic-wind
       (lambda () #f)
       (lambda ()
-	(let* ((x25519-key-pair (generate-key-pair *key:x25519*))
+	(let* ((ec-key-pair (generate-key-pair scheme :ec-parameter curve))
 	       (C-PK2 (export-public-key (key-pair-public mlkem-key-pair)))
-	       (C-PK1 (export-public-key (key-pair-public x25519-key-pair)
+	       (C-PK1 (export-public-key (key-pair-public ec-key-pair)
 					 (public-key-format raw)))
 	       (C-INIT (bytevector-append C-PK2 C-PK1)))
 	  (ssh-kex-send/receive
@@ -64,18 +65,14 @@
 		    (S-REPLY (~ reply 'S-REPLY))
 		    (signature (~ reply 'signature)))
 	       (let-values (((S-CT2 S-PK1)
-			     (ssh-hybrid-server-reply-components S-REPLY)))
+			     (ssh-hybrid-server-reply-components S-REPLY name)))
 		 (let-values (((K-PQ)
-			       (decapsulate *key:ml-kem-768*
+			       (decapsulate kem
 				 (key-pair-private mlkem-key-pair) S-CT2)))
-		   (let* ((S-PUB (import-public-key *key:x25519* S-PK1
-						    (public-key-format raw)))
-			  (K-CL (calculate-key-agreement *key:x25519*
-				 (key-pair-private x25519-key-pair) S-PUB)))
-		     (when (bytevector=? K-CL (make-bytevector 32 0))
-		       (error 'ssh-client-exchange-kex-message
-			      "Invalid X25519 shared secret"))
-		     (let* ((K (ssh-hybrid-combine-secrets K-PQ K-CL))
+		   (let* ((S-PUB (generate-public-key scheme S-PK1 curve))
+			  (K-CL (ssh-hybrid-calculate-key-agreement
+				 (key-pair-private ec-key-pair) S-PUB)))
+		     (let* ((K (ssh-hybrid-combine-secrets K-PQ K-CL name))
 			    (hash-message
 			     (make <SSH-HYBRID-H>
 			       :V-C (~ transport 'client-version)
@@ -88,9 +85,8 @@
 						     K-S signature))))))))
 	   :validate-reply
 	   (lambda (packet message)
-	     (unless (and (ssh-hybrid-valid-packet?
-			   packet message +ssh-msg-kex-hybrid-reply+)
-			  (= (bytevector-length (~ message 'S-REPLY)) (+ 1088 32)))
+	     (unless (ssh-hybrid-valid-packet?
+		      packet message +ssh-msg-kex-hybrid-reply+)
 	       (error 'ssh-client-exchange-kex-message
 		      "Malformed hybrid key exchange reply")))
 	   :shared-secret-encoding :string)))

@@ -251,6 +251,8 @@
 (define-constant +kex-curve25519-sha256+ "curve25519-sha256")
 (define-constant +kex-curve448-sha512+   "curve448-sha512")
 (define-constant +kex-mlkem768x25519-sha256+ "mlkem768x25519-sha256")
+(define-constant +kex-mlkem768nistp256-sha256+ "mlkem768nistp256-sha256")
+(define-constant +kex-mlkem1024nistp384-sha384+ "mlkem1024nistp384-sha384")
 (define-constant +ssh-msg-kex-hybrid-init+ 30)
 (define-constant +ssh-msg-kex-hybrid-reply+ 31)
 
