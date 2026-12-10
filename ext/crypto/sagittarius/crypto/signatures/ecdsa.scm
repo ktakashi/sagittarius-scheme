@@ -54,7 +54,7 @@
 				  (key <ecdsa-private-key>)
 				  :key (k-generator default-k-generator)
 				       (der-encode #t)
-				       (digest *digest:sha-256*)
+				       (digest *digest:sha-384*)
 				  :allow-other-keys opts)
   (make <ecdsa-signer-state> :k-generator k-generator :key key
 	:digest digest :der-encode der-encode))
@@ -90,7 +90,7 @@
 (define-method make-verifier-state ((m (eql *signature:ecdsa*))
 				    (key <ecdsa-public-key>)
 				    :key (der-encode #t)
-					 (digest *digest:sha-256*)
+					 (digest *digest:sha-384*)
 				    :allow-other-keys opts)
   (make <ecdsa-verifier-state> :der-encode der-encode :key key :digest digest))
 

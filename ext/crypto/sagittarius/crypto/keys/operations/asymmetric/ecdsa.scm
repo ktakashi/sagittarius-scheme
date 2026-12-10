@@ -180,7 +180,7 @@
    (random-generator-read-random-bytes prng (div nbits 8))))
 
 (define-method generate-key-pair ((m (eql *key:ecdsa*))
-				  :key (ec-parameter secp256r1)
+				  :key (ec-parameter secp384r1)
 				       (prng (secure-random-generator *prng:chacha20*))
 				  :allow-other-keys)
   (let* ((n (ec-parameter-n ec-parameter))
@@ -201,7 +201,7 @@
   (make <ecdsa-private-key> :d d :parameter parameter
 	:public-key public-key))
 (define-method generate-private-key ((m (eql *key:ecdsa*)) d
-				     :optional (parameter secp256r1)
+				     :optional (parameter secp384r1)
 					       (public-key #f))
   (generate-ecdsa-private-key d parameter public-key))
 
@@ -213,10 +213,10 @@
     (make <ecdsa-public-key> :Q q :parameter parameter)))
 (define-method generate-public-key ((m (eql *key:ecdsa*))
 				    (x <integer>) (y <integer>)
-				    :optional (parameter secp256r1))
+				    :optional (parameter secp384r1))
   (generate-ecdsa-public-key x y parameter))
 (define-method generate-public-key ((m (eql *key:ecdsa*)) (bv <bytevector>)
-				    :optional (parameter secp256r1))
+				    :optional (parameter secp384r1))
   (import-public-key m bv (public-key-format raw) parameter))
 
 

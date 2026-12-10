@@ -564,7 +564,7 @@
 	(verifier (apply make-verifier scheme (key-pair-public kp) param)))
     (let ((r (verifier-verify-signature verifier msg
 					(signer-sign-message signer msg))))
-    (test-assert (list scheme param) r))))
+      (test-assert (list scheme param) r))))
 (define parameter1
   (list :encoder pkcs1-emsa-pss-encode
 	:verifier pkcs1-emsa-pss-verify
