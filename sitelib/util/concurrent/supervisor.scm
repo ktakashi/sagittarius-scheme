@@ -436,7 +436,7 @@
                (condition (make-lifecycle-error 'kill)
                           (make-message-condition
                            "forceful termination did not complete within the timeout"))))
-            (values outcome #t))))))
+            (values outcome (eq? (lifecycle-outcome-reason outcome) 'killed)))))))
 
 (define (retire-child! supervisor events child disable?)
   (let-values
