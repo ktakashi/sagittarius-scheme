@@ -149,7 +149,7 @@
     (display (e) p)))
 
 (define-method generate-key-pair ((m (eql *key:rsa*))
-				  :key (size 2048)
+				  :key (size 3072)
 				       (prng (secure-random-generator *prng:chacha20*))
 				  :allow-other-keys)
   (rsa-generate-key-pair size prng #x10001))

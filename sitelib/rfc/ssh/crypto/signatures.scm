@@ -38,6 +38,8 @@
 	    (clos user)
 	    (rfc ssh types)
 	    (rfc ssh constants)
+	    (only (rfc ssh crypto keys) ssh-mldsa-key-algorithm)
+	    (only (srfi :13 strings) string-prefix?)
 	    (sagittarius)
 	    (sagittarius crypto keys)
 	    (sagittarius crypto digests)
@@ -46,7 +48,18 @@
 	    (sagittarius crypto math ec)
 	    (sagittarius crypto asn1))
 
+(define (check-ssh-mldsa-key who alg key key-predicate)
+  (when (or (ml-dsa-key? key)
+	    (and (string? alg) (string-prefix? "ssh-mldsa-" alg)))
+    (unless (and (key-predicate key)
+		 (equal? alg (ssh-mldsa-key-algorithm key)))
+      (error who "ML-DSA algorithm does not match key" alg))))
+
 (define-generic make-ssh-signer :class <predicate-specializable-generic>)
+;; Guard the name-ignoring classical methods as well as the ML-DSA methods.
+(define-method make-ssh-signer :before (alg key)
+  (check-ssh-mldsa-key 'make-ssh-signer alg key ml-dsa-private-key?))
+
 (define-method make-ssh-signer (ignore (pk <dsa-private-key>))
   (make-signer *signature:dsa* pk :der-encode #f))  
 
@@ -75,7 +88,23 @@
      :digest (ssh-ecdsa-digest-descriptor (ecdsa-key-parameter key))))
   (make-signer :ssh-ecdsa pk :creator creator))
 
+(define-method make-ssh-signer ((alg (equal +public-key-ssh-mldsa-44+))
+				(pk <ml-dsa-private-key>))
+  (make-signer *signature:ml-dsa-44* pk
+	       :context #vu8() :digest #f :der-encode #f))
+(define-method make-ssh-signer ((alg (equal +public-key-ssh-mldsa-65+))
+				(pk <ml-dsa-private-key>))
+  (make-signer *signature:ml-dsa-65* pk
+	       :context #vu8() :digest #f :der-encode #f))
+(define-method make-ssh-signer ((alg (equal +public-key-ssh-mldsa-87+))
+				(pk <ml-dsa-private-key>))
+  (make-signer *signature:ml-dsa-87* pk
+	       :context #vu8() :digest #f :der-encode #f))
+
 (define-generic make-ssh-verifier :class <predicate-specializable-generic>)
+(define-method make-ssh-verifier :before (alg key)
+  (check-ssh-mldsa-key 'make-ssh-verifier alg key ml-dsa-public-key?))
+
 (define-method make-ssh-verifier ((alg (equal +public-key-ssh-rsa+))
 				  key)
   (make-verifier *signature:rsa* key :digest *digest:sha-1*
@@ -96,6 +125,19 @@
     (make-verifier *signature:ecdsa* key
      :digest (ssh-ecdsa-digest-descriptor (ecdsa-key-parameter key))))
   (make-verifier :ssh-ecdsa key :creator creator))
+
+(define-method make-ssh-verifier ((alg (equal +public-key-ssh-mldsa-44+))
+				  (key <ml-dsa-public-key>))
+  (make-verifier *signature:ml-dsa-44* key
+		 :context #vu8() :digest #f :der-encode #f))
+(define-method make-ssh-verifier ((alg (equal +public-key-ssh-mldsa-65+))
+				  (key <ml-dsa-public-key>))
+  (make-verifier *signature:ml-dsa-65* key
+		 :context #vu8() :digest #f :der-encode #f))
+(define-method make-ssh-verifier ((alg (equal +public-key-ssh-mldsa-87+))
+				  (key <ml-dsa-public-key>))
+  (make-verifier *signature:ml-dsa-87* key
+		 :context #vu8() :digest #f :der-encode #f))
 
 (define (ssh-ecdsa-digest-descriptor ec-parameter)
   (let* ((field (elliptic-curve-field (ec-parameter-curve ec-parameter)))

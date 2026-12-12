@@ -62,6 +62,8 @@
   ;; The keyword is from in RFC9142
   (make-parameter (name-list
 		   +kex-mlkem768x25519-sha256+
+		   +kex-mlkem768nistp256-sha256+
+		   +kex-mlkem1024nistp384-sha384+
 		   +kex-curve25519-sha256+	       ;; SHOUD
 		   +kex-curve448-sha512+	       ;; MAY
 		   +kex-ecdh-sha2-nistp256+	       ;; SHOULD

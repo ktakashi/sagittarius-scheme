@@ -1,6 +1,6 @@
 ;;; -*- mode:scheme; coding:utf-8; -*-
 ;;;
-;;; rfc/ssh/server/kex/mlkem.scm - SSH ML-KEM/X25519 hybrid key exchange
+;;; rfc/ssh/server/kex/mlkem.scm - SSH ML-KEM/ECDH hybrid key exchange
 ;;;
 ;;;   Copyright (c) 2026  Sagittarius contributors.
 ;;;
@@ -45,27 +45,22 @@
 
 (define-method ssh-server-exchange-kex-message
   ((name (member ssh-hybrid-kex-names)) transport server-packet client-packet)
-  (define (compute-k K-S init)
-    (let ((C-INIT (~ init 'C-INIT)))
-      (let-values (((C-PK2 C-PK1)
-		    (ssh-hybrid-client-init-components C-INIT)))
-	(let* ((C-PUB (import-public-key *key:ml-kem-768* C-PK2))
-	       (C-X25519-PUB
-		(import-public-key *key:x25519* C-PK1
-				   (public-key-format raw)))
-	       (x25519-key-pair (generate-key-pair *key:x25519*)))
-	  (let-values (((S-CT2 K-PQ)
-			(encapsulate *key:ml-kem-768* C-PUB)))
-	    (let* ((S-PK1 (export-public-key
-			    (key-pair-public x25519-key-pair)
-			    (public-key-format raw)))
-		   (K-CL (calculate-key-agreement *key:x25519*
-			  (key-pair-private x25519-key-pair) C-X25519-PUB)))
-	      (when (bytevector=? K-CL (make-bytevector 32 0))
-		(error 'ssh-server-exchange-kex-message
-		       "Invalid X25519 shared secret"))
-	      (let* ((S-REPLY (bytevector-append S-CT2 S-PK1))
-		     (K (ssh-hybrid-combine-secrets K-PQ K-CL))
+  (let-values (((kem scheme curve digest) (ssh-hybrid-parse-kex-name name)))
+    (define (compute-k K-S init)
+      (let ((C-INIT (~ init 'C-INIT)))
+	(let-values (((C-PK2 C-PK1)
+		      (ssh-hybrid-client-init-components C-INIT name)))
+	  (let* ((C-PUB (import-public-key kem C-PK2))
+		 (C-EC-PUB (generate-public-key scheme C-PK1 curve))
+		 (ec-key-pair (generate-key-pair scheme :ec-parameter curve)))
+	    (let-values (((S-CT2 K-PQ) (encapsulate kem C-PUB)))
+	      (let* ((S-PK1 (export-public-key
+			     (key-pair-public ec-key-pair)
+			     (public-key-format raw)))
+		     (K-CL (ssh-hybrid-calculate-key-agreement
+			    (key-pair-private ec-key-pair) C-EC-PUB))
+		     (S-REPLY (bytevector-append S-CT2 S-PK1))
+		     (K (ssh-hybrid-combine-secrets K-PQ K-CL name))
 		     (hash-message
 		      (make <SSH-HYBRID-H>
 			:V-C (~ transport 'client-version)
@@ -73,21 +68,20 @@
 			:I-C client-packet :I-S server-packet
 			:K-S K-S :C-INIT C-INIT
 			:S-REPLY S-REPLY :K K)))
-		(values K hash-message S-REPLY))))))))
-  (define (make-reply K-S signature S-REPLY)
-    (make <ssh-msg-kex-hybrid-reply>
-      :K-S K-S
-      :S-REPLY S-REPLY
-      :signature (ssh-message->bytevector signature)))
-  (ssh-kex-receive/send
-   transport <ssh-msg-kex-hybrid-init> compute-k make-reply
-   :validate-init
-   (lambda (packet message)
-     (unless (and (ssh-hybrid-valid-packet?
-		   packet message +ssh-msg-kex-hybrid-init+)
-		  (= (bytevector-length (~ message 'C-INIT)) (+ 1184 32)))
-       (error 'ssh-server-exchange-kex-message
-	      "Malformed hybrid key exchange initialization")))
-   :shared-secret-encoding :string))
+		(values K hash-message S-REPLY)))))))
+    (define (make-reply K-S signature S-REPLY)
+      (make <ssh-msg-kex-hybrid-reply>
+	:K-S K-S
+	:S-REPLY S-REPLY
+	:signature (ssh-message->bytevector signature)))
+    (ssh-kex-receive/send
+     transport <ssh-msg-kex-hybrid-init> compute-k make-reply
+     :validate-init
+     (lambda (packet message)
+       (unless (ssh-hybrid-valid-packet?
+		packet message +ssh-msg-kex-hybrid-init+)
+	 (error 'ssh-server-exchange-kex-message
+		"Malformed hybrid key exchange initialization")))
+     :shared-secret-encoding :string)))
 
 )

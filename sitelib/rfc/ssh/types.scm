@@ -73,6 +73,7 @@
 	    <ssh-eddsa-public-key>
 	    <ssh-ecdsa-public-key>
 	    <ssh-ecdsa-public-key-blob>
+	    <ssh-mldsa-public-key>
 	    <ssh-signature>
 
 	    ;; disconnection
@@ -443,6 +444,10 @@
 
 ;; RFC 8709 (we merge ed25519 and ed448, dispatch with name)
 (define-ssh-message <ssh-eddsa-public-key> (<ssh-public-key>)
+  ((key :string)))
+
+;; draft-sfluhrer-ssh-mldsa-08 section 4 (name dispatches the parameter set)
+(define-ssh-message <ssh-mldsa-public-key> (<ssh-public-key>)
   ((key :string)))
 
 (define-ssh-message <ssh-signature> (<ssh-type>)

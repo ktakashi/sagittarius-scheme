@@ -35,10 +35,15 @@
 	    ssh-message-bytevector->public-key
 	    read-ssh-public-key
 	    ssh-ecdsa-identifier->ec-parameter
-	    ec-parameter->ssh-ecdsa-identifier)
+	    ec-parameter->ssh-ecdsa-identifier
+	    ssh-mldsa-key-algorithm)
     (import (rnrs)
 	    (clos user)
 	    (rfc ssh types)
+	    (only (rfc ssh constants)
+		  +public-key-ssh-mldsa-44+
+		  +public-key-ssh-mldsa-65+
+		  +public-key-ssh-mldsa-87+)
 	    (binary io)
 	    (srfi :13 strings)
 	    (sagittarius)
@@ -73,6 +78,12 @@
     :name (string-append "ecdsa-sha2-" id)
     :blob (make <ssh-ecdsa-public-key-blob> :identifier id :Q Q)))
 
+;; draft-sfluhrer-ssh-mldsa-08 section 4
+(define-method make-ssh-public-key ((pk <ml-dsa-public-key>))
+  (make <ssh-mldsa-public-key>
+    :name (ssh-mldsa-key-algorithm pk)
+    :key (export-public-key pk (public-key-format raw))))
+
 
 (define (ssh-read-public-key in)
   (let* ((size (get-u32 in (endianness big)))
@@ -80,7 +91,15 @@
     (read-ssh-public-key name in)))
 
 (define (ssh-message-bytevector->public-key bv)
-  (ssh-read-public-key (open-bytevector-input-port bv)))
+  (let* ((in (open-bytevector-input-port bv))
+	 (key (ssh-read-public-key in)))
+    ;; Only ML-DSA blobs are required to be fully consumed; classical
+    ;; key types keep their existing (lenient) behaviour.
+    (when (and (ml-dsa-key? key) (not (eof-object? (lookahead-u8 in))))
+      (error 'ssh-message-bytevector->public-key
+	     "trailing data after ML-DSA public key"
+	     (ssh-mldsa-key-algorithm key)))
+    key))
 
 (define-generic read-ssh-public-key :class <predicate-specializable-generic>)
 (define-method read-ssh-public-key (m in)
@@ -114,6 +133,25 @@
     (import-public-key *key:ecdsa* (slot-ref blob 'Q)
 		       (public-key-format raw)
 		       curve)))
+
+;; draft-sfluhrer-ssh-mldsa-08 sections 3 and 4.
+;; The name selects the parameter set; the size is the draft's raw public
+;; key length for that set and is only used for validation.
+(define (read-ssh-mldsa-public-key name scheme size in)
+  (let ((len (get-u32 in (endianness big))))
+    (unless (= len size)
+      (error 'ssh-read-public-key "invalid ML-DSA public key length" name len))
+    (let ((bytes (get-bytevector-n in len)))
+      (unless (and (bytevector? bytes) (= (bytevector-length bytes) size))
+	(error 'ssh-read-public-key "truncated ML-DSA public key" name))
+      (import-public-key scheme bytes (public-key-format raw)))))
+
+(define-method read-ssh-public-key ((m (equal +public-key-ssh-mldsa-44+)) in)
+  (read-ssh-mldsa-public-key m *key:ml-dsa-44* 1312 in))
+(define-method read-ssh-public-key ((m (equal +public-key-ssh-mldsa-65+)) in)
+  (read-ssh-mldsa-public-key m *key:ml-dsa-65* 1952 in))
+(define-method read-ssh-public-key ((m (equal +public-key-ssh-mldsa-87+)) in)
+  (read-ssh-mldsa-public-key m *key:ml-dsa-87* 2592 in))
 
 (define-generic ssh-ecdsa-identifier->ec-parameter)
 (define-method ssh-ecdsa-identifier->ec-parameter ((m (eql :nistp256)))
@@ -157,5 +195,19 @@
 (define-method ec-parameter->ssh-ecdsa-identifier ((m (?? (curve?? *ec-parameter:k409*))     )) "nistk409")
 (define-method ec-parameter->ssh-ecdsa-identifier ((m (?? (curve?? *ec-parameter:b409*))     )) "nistb409")
 (define-method ec-parameter->ssh-ecdsa-identifier ((m (?? (curve?? *ec-parameter:sect571k1*)))) "nistt571")
+
+;; ML-DSA key (public or private) -> SSH algorithm name.
+;; All parameter sets share the key classes, so dispatch on the key
+;; operation derived from the key's OID.
+(define-generic ssh-mldsa-key-operation->algorithm)
+(define-method ssh-mldsa-key-operation->algorithm ((m (eql *key:ml-dsa-44*)))
+  +public-key-ssh-mldsa-44+)
+(define-method ssh-mldsa-key-operation->algorithm ((m (eql *key:ml-dsa-65*)))
+  +public-key-ssh-mldsa-65+)
+(define-method ssh-mldsa-key-operation->algorithm ((m (eql *key:ml-dsa-87*)))
+  +public-key-ssh-mldsa-87+)
+
+(define (ssh-mldsa-key-algorithm (key ml-dsa-key?))
+  (ssh-mldsa-key-operation->algorithm (oid->key-operation (key->oid key))))
 
 )

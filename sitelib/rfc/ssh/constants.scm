@@ -251,6 +251,8 @@
 (define-constant +kex-curve25519-sha256+ "curve25519-sha256")
 (define-constant +kex-curve448-sha512+   "curve448-sha512")
 (define-constant +kex-mlkem768x25519-sha256+ "mlkem768x25519-sha256")
+(define-constant +kex-mlkem768nistp256-sha256+ "mlkem768nistp256-sha256")
+(define-constant +kex-mlkem1024nistp384-sha384+ "mlkem1024nistp384-sha384")
 (define-constant +ssh-msg-kex-hybrid-init+ 30)
 (define-constant +ssh-msg-kex-hybrid-reply+ 31)
 
@@ -270,6 +272,10 @@
 (define-constant +public-key-rsa-sha2-512+ "rsa-sha2-512") ;; RFC 8332
 (define-constant +public-key-ssh-ed25519+ "ssh-ed25519")   ;; RFC 8709
 (define-constant +public-key-ssh-ed448+ "ssh-ed448")	   ;; RFC 8709
+;; draft-sfluhrer-ssh-mldsa-08 (user authentication only)
+(define-constant +public-key-ssh-mldsa-44+ "ssh-mldsa-44")
+(define-constant +public-key-ssh-mldsa-65+ "ssh-mldsa-65")
+(define-constant +public-key-ssh-mldsa-87+ "ssh-mldsa-87")
 
 (define-constant +mac-hmac-sha1+ "hmac-sha1")
 (define-constant +mac-hmac-sha2-256+ "hmac-sha2-256")
