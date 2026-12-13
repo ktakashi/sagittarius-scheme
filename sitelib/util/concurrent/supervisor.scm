@@ -302,7 +302,10 @@
         (with-lock (supervisor-lock supervisor)
           (if (and (eq? token (child-token child))
                    (= generation (child-generation child))
-                   (eq? lifecycle (child-lifecycle child)))
+                   (eq? lifecycle (child-lifecycle child))
+                   ;; Keep ownership until the queued shutdown retires the child.
+                   (or (not (eq? (supervisor-state supervisor) 'shutting-down))
+                       (supervisor-shutdown-requested supervisor)))
               (let* ((reason (lifecycle-outcome-reason outcome))
                      (watch (child-watch child))
                      (restart? (and (active? supervisor) (child-enabled child)
