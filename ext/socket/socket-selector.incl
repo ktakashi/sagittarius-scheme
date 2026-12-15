@@ -24,6 +24,7 @@ static int duplicate_socket(SgSocket *socket, SgObject sockets)
 
 static int register_socket_context(void *context, SgObject slot);
 static void unregister_socket_context(void *context, SgSocket *socket);
+static void notify_stop(void *context);
 
 static int register_socket(SgSocketSelector *selector, SgObject slot)
 {
@@ -269,13 +270,9 @@ SgObject Sg_SocketSelectorAdd(SgSocketSelector *selector,
 
       if (selector->waiting && !selector->retry) {
 	selector->retry = TRUE;
-	/* Interrupt may raise an error, so unlock here */
-	Sg_ReleaseWriteLock(&selector->rw_lock);
-	/* fprintf(stderr, "interrupted\n"); */
-	Sg_SocketSelectorInterrupt(selector);
-      } else {
-	Sg_ReleaseWriteLock(&selector->rw_lock);
+	notify_stop(selector->context);
       }
+      Sg_ReleaseWriteLock(&selector->rw_lock);
     }
   }
   return SG_OBJ(selector);
@@ -449,9 +446,22 @@ int Sg_SocketSelectorWaitingP(SgSocketSelector *selector)
   return selector->waiting;
 }
 
-static void notify_stop(void *context);
 static void before_cleanup(void *context);
 static void cleanup_selector(void *context);
+
+SgObject Sg_SocketSelectorInterrupt(SgSocketSelector *selector)
+{
+  Sg_AcquireWriteLock(&selector->rw_lock);
+  if (Sg_SocketSelectorClosedP(selector)) {
+    Sg_ReleaseWriteLock(&selector->rw_lock);
+    Sg_Error(UC("Socket selector is closed: %A"), selector);
+  }
+  /* Explicit interruption must not be consumed by an add-triggered retry. */
+  selector->retry = FALSE;
+  notify_stop(selector->context);
+  Sg_ReleaseWriteLock(&selector->rw_lock);
+  return SG_OBJ(selector);
+}
 
 void Sg_CloseSocketSelector(SgSocketSelector *selector)
 {

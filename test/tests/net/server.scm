@@ -2,6 +2,7 @@
 (import (rnrs)
 	(net server)
 	(net socket)
+	(sagittarius object)
 	(sagittarius)
 	(sagittarius crypto keys)
 	(util concurrent)
@@ -17,6 +18,81 @@
 (test-begin "Simple server framework")
 
 (define-constant +shutdown-port+ "7500")
+
+(define (pool-stopped? pool)
+  (let ((deadline (add-duration (current-time) (make-time time-duration 0 5))))
+    (let loop ()
+      (cond ((zero? (fork-join-pool-thread-count pool)) #t)
+	    ((time>=? (current-time) deadline) #f)
+	    (else (thread-yield!) (loop))))))
+
+(let ((entered (make-shared-queue))
+      (release (make-shared-queue))
+      (errors (make-shared-queue)))
+  (define server
+    (make-simple-server "0"
+      (lambda (server sock)
+	(shared-queue-put! entered #t)
+	(shared-queue-get! release)
+	(socket-send sock #*"done"))
+      :config (make-server-config
+	       :grace-period 5000
+	       :exception-handler
+	       (lambda (server event e) (shared-queue-put! errors e)))))
+  (server-start! server :background #t)
+  (let ((client (make-client-socket "localhost" (server-port server))))
+    (socket-set-read-timeout! client 5000)
+    (socket-send client #*"request")
+    (test-eqv "handler entered" #t (shared-queue-get! entered 5 #f))
+    (let ((stopper (thread-start! (make-thread (lambda () (server-stop! server) #t)))))
+      (let loop ()
+	(unless (server-stopping? server) (thread-yield!) (loop)))
+      (test-assert "shutdown waits for executing handler"
+		   (not (thread-join! stopper 0 #f)))
+      (shared-queue-put! release #t)
+      (test-equal "graceful handler response" #*"done" (socket-recv client 4))
+      (test-eqv "shutdown completes" #t (thread-join! stopper 5 #f))
+      (test-equal "handler socket closed after shutdown"
+		  #vu8() (socket-recv client 1))
+      (test-eqv "no retry against closed selector"
+		#f (shared-queue-get! errors 0 #f))
+      (test-assert "server worker pool is shut down"
+		   (not (fork-join-pool-available? (~ server 'fork-join-pool))))
+      (test-assert "server workers exit after graceful shutdown"
+		   (pool-stopped? (~ server 'fork-join-pool))))
+    (socket-close client)))
+
+(do ((i 0 (+ i 1))) ((= i 5))
+  (let ((entered (make-shared-queue))
+	(release (make-shared-queue))
+	(errors (make-shared-queue)))
+    (define server
+      (make-simple-server "0"
+	(lambda (server sock)
+	  (socket-recv sock 1)
+	  (shared-queue-put! entered #t)
+	  (shared-queue-get! release))
+	:config (make-server-config
+		 :grace-period 0
+		 :exception-handler
+		 (lambda (server event e) (shared-queue-put! errors e)))))
+    (server-start! server :background #t)
+    (let ((client (make-client-socket "localhost" (server-port server))))
+      (socket-set-read-timeout! client 5000)
+      (socket-send client #vu8(1))
+      (test-eqv "handler entered before grace expiry" #t
+		(shared-queue-get! entered 5 #f))
+      (server-stop! server)
+      (test-equal "grace expiry closes the active connection"
+		  #vu8() (socket-recv client 1))
+      (shared-queue-put! release #t)
+      (test-eqv "expired handler finishes without selector access"
+		#t (fork-join-pool-wait-all! (~ server 'fork-join-pool) 5000))
+      (test-assert "workers exit after grace expiry"
+		   (pool-stopped? (~ server 'fork-join-pool)))
+      (test-eqv "grace expiry has no late retry errors"
+		#f (shared-queue-get! errors 0 #f))
+      (socket-close client))))
 
 ;; use default config
 ;; no IPv6, no shutdown port and signel thread

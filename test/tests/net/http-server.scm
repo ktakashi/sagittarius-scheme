@@ -10,11 +10,13 @@
 	(sagittarius crypto keys)
 	(rfc tls)
 	(rfc x509)
+	(rfc :5322)
 	(rfc http2 frame)
 	(rfc http2 hpack)
 	(srfi :1)
 	(srfi :18)
 	(srfi :19)
+	(util concurrent)
 	(srfi :64))
 
 (test-begin "net/http-server")
@@ -24,16 +26,7 @@
    :exception-handler (lambda (s sock e) (report-error e))))
 
 (define (recv-text sock)
-  (socket-set-read-timeout! sock 1000)
-  (let loop ((acc '()))
-    (guard (e ((socket-read-timeout-error? e)
-               (apply string-append (reverse acc)))
-              ((socket-closed-error? e)
-               (apply string-append (reverse acc))))
-      (let ((bv (socket-recv sock 8192)))
-        (if (and bv (bytevector? bv) (> (bytevector-length bv) 0))
-            (loop (cons (utf8->string bv) acc))
-            (apply string-append (reverse acc)))))))
+  (utf8->string (recv-bytes sock http1-response-complete?)))
 
 (define (contains? s part)
   (let ((n (string-length s))
@@ -72,17 +65,33 @@
                         ctx)))
                   (loop end (cons frame out)))))))))
 
-(define (recv-bytes sock)
-  (socket-set-read-timeout! sock 200)
-  (let loop ((chunks '()))
-    (guard (e ((socket-read-timeout-error? e)
-               (bytevector-concatenate (reverse chunks)))
-              ((socket-closed-error? e)
-               (bytevector-concatenate (reverse chunks))))
-      (let ((bv (socket-recv sock 8192)))
-        (if (and bv (bytevector? bv) (> (bytevector-length bv) 0))
-            (loop (cons bv chunks))
-            (bytevector-concatenate (reverse chunks)))))))
+;; Without a completion predicate this samples HTTP/2 control frames until idle.
+(define (recv-bytes sock :optional (complete? #f))
+  (define deadline
+    (add-duration (current-time time-monotonic) (make-time time-duration 0 5)))
+  (let loop ((raw #vu8()))
+    (cond ((and complete? (complete? raw #f)) raw)
+	  ((time>=? (current-time time-monotonic) deadline)
+	   (error 'recv-bytes "Response did not complete within five seconds" raw))
+	  (else
+	   (let* ((left (time-difference deadline (current-time time-monotonic)))
+		  (ms (+ (* (time-second left) 1000)
+			 (div (time-nanosecond left) 1000000))))
+	     (socket-set-read-timeout! sock (max 1 (min 200 ms))))
+	   (let ((bv (guard (e ((socket-read-timeout-error? e) 'idle))
+		       (socket-recv sock 8192))))
+	     (cond ((eq? bv 'idle)
+		    (if complete? (loop raw) raw))
+		   ((and (bytevector? bv) (positive? (bytevector-length bv)))
+		    (loop (bytevector-append raw bv)))
+		   ((and (bytevector? bv) (zero? (bytevector-length bv)))
+		    (if (or (not complete?) (complete? raw #t))
+			raw
+			(error 'recv-bytes "Connection closed before response completion" raw)))
+		   (else (error 'recv-bytes "Unexpected socket result" bv))))))))
+
+(define (recv-until-close sock)
+  (recv-bytes sock (lambda (raw eof?) eof?)))
 
 (define (header-value headers name)
   (let ((key (string->utf8 name)))
@@ -95,10 +104,10 @@
                  (utf8->string v)
                  (loop (cdr rest))))))))
 
-(define (bytevector-find-subsequence bv sub)
+(define (bytevector-find-subsequence bv sub :optional (start 0))
   (let ((n (bytevector-length bv))
         (m (bytevector-length sub)))
-    (let loop ((i 0))
+    (let loop ((i start))
       (cond ((> (+ i m) n) #f)
             ((let loop2 ((j 0))
                (if (= j m)
@@ -116,6 +125,86 @@
         (values (bytevector-copy bv 0 (+ idx 4))
                 (bytevector-copy bv (+ idx 4) (bytevector-length bv)))
         (values bv #vu8()))))
+
+(define (http1-response-complete? raw eof?)
+  (let ((head-end (bytevector-find-subsequence raw #*"\r\n\r\n")))
+    (and head-end
+	 (let* ((body-start (+ head-end 4))
+		(in (open-bytevector-input-port (bytevector-copy raw 0 body-start)))
+		(status (rfc5322-line-reader in))
+		(code (string->number (substring status 9 12)))
+		(headers (rfc5322-read-headers in #t))
+		(length (rfc5322-header-ref headers "content-length"))
+		(encoding (rfc5322-header-ref headers "transfer-encoding")))
+	   (cond ((or (<= 100 code 199) (= code 204) (= code 304)) #t)
+		 ((and encoding (string-ci=? encoding "chunked"))
+		  (let loop ((offset body-start))
+		    (let ((end (bytevector-find-subsequence raw #*"\r\n" offset)))
+		      (and end
+			   (let* ((size (string->number
+					 (utf8->string (bytevector-copy raw offset end)) 16))
+				  (start (+ end 2)))
+			     (unless (and size (integer? size) (>= size 0))
+			       (error 'recv-text "Invalid chunk size" raw))
+			     (if (zero? size)
+				 (bytevector-find-subsequence raw #*"\r\n\r\n" end)
+				 (let ((next (+ start size)))
+				   (and (<= (+ next 2) (bytevector-length raw))
+					(= 13 (bytevector-u8-ref raw next))
+					(= 10 (bytevector-u8-ref raw (+ next 1)))
+					(loop (+ next 2))))))))))
+		 (length
+		  (let ((size (string->number length)))
+		    (unless (and size (integer? size) (>= size 0))
+		      (error 'recv-text "Invalid Content-Length" length))
+		    (>= (- (bytevector-length raw) body-start) size)))
+		 (else eof?))))))
+
+(let ((streaming (make-shared-queue))
+      (release (make-shared-queue))
+      (errors (make-shared-queue))
+      (offset 0)
+      (body #*"hello-stream"))
+  (define stream
+    (make-custom-binary-input-port "controlled HTTP stream"
+      (lambda (buffer start count)
+	(when (zero? offset)
+	  (shared-queue-put! streaming #t)
+	  (shared-queue-get! release))
+	(let ((size (min count (- (bytevector-length body) offset))))
+	  (bytevector-copy! body offset buffer start size)
+	  (set! offset (+ offset size))
+	  size))
+      #f #f #f))
+  (define server
+    (make-http-server "0"
+      (lambda (req res) (http-server:response-port! res stream) res)
+      :config (make-http-server-config
+	       :grace-period 5000
+	       :exception-handler
+	       (lambda (server event e) (shared-queue-put! errors e)))))
+  (server-start! server :background #t)
+  (call-with-socket (make-client-socket "localhost" (server-port server))
+    (lambda (sock)
+      (socket-send sock #*"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+      (let ((reader (thread-start! (make-thread (lambda () (recv-until-close sock))))))
+	(test-eqv "stream writer entered" #t (shared-queue-get! streaming 5 #f))
+	(test-eqv "temporary inactivity does not complete an HTTP response"
+		  'pending (thread-join! reader 0.3 'pending))
+	(let ((stopper (thread-start!
+			(make-thread (lambda () (server-stop! server) #t)))))
+	  (let loop ()
+	    (unless (server-stopping? server) (thread-yield!) (loop)))
+	  (shared-queue-put! release #t)
+	  (let-values (((head payload) (split-http-response (thread-join! reader 5))))
+	    (test-assert "shutdown preserves chunked stream headers"
+			 (contains? (utf8->string head) "transfer-encoding: chunked"))
+	    (test-equal "shutdown completes payload and final chunk"
+			#*"c\r\nhello-stream\r\n0\r\n\r\n" payload))
+	  (test-eqv "streaming shutdown finishes" #t (thread-join! stopper 5 #f))
+	  (test-assert "stream port is closed" (port-closed? stream))
+	  (test-eqv "streaming shutdown has no selector errors"
+		    #f (shared-queue-get! errors 0 #f)))))))
 
 (let ()
   (define ci (make-http-server:connection-info '(remote . "local") #f "h2" "h2"))
@@ -642,11 +731,10 @@
         (http-server:response-text! res "unknown")
         res))))
   (define (send-request payload)
-    (let ((sock (make-client-socket "localhost" (server-port server))))
-      (socket-send sock payload)
-      (let ((raw (recv-bytes sock)))
-        (socket-close sock)
-        raw)))
+    (call-with-socket (make-client-socket "localhost" (server-port server))
+      (lambda (sock)
+	(socket-send sock payload)
+	(recv-until-close sock))))
   (define server (make-http-server "0" app :config default-config))
   (server-start! server :background #t)
   (thread-sleep! 0.2)
@@ -754,6 +842,8 @@
     (let ((h (utf8->string head)))
       (test-assert "stream response is chunked" (contains? h "transfer-encoding: chunked"))
       (test-assert "stream response omits content-length" (not (contains? h "content-length:")))
+      (test-equal "stream response contains the complete framed payload"
+		  #*"c\r\nhello-stream\r\n0\r\n\r\n" body)
       (test-assert "stream response ends with terminating chunk"
                    (contains? (utf8->string body) "0\r\n\r\n"))))
 
@@ -770,7 +860,7 @@
   (let ((sock (make-client-socket "localhost" (server-port server))))
     (socket-send sock
                  #*"GET /204-default HTTP/1.1\r\nHost: localhost\r\n\r\nGET /ok HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-    (let* ((raw (recv-bytes sock)))
+    (let* ((raw (recv-until-close sock)))
       (let-values (((head tail) (split-http-response raw)))
         (let ((h1 (utf8->string head))
               (h2 (utf8->string tail)))

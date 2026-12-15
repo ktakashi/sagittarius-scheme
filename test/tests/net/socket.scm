@@ -1,6 +1,8 @@
 #!read-macro=sagittarius/bv-string
 (import (rnrs)
 	(net socket)
+	(sagittarius object)
+	(prefix (only (sagittarius socket) socket-selector-size) native:)
 	(rfc x509)
 	(srfi :1)
 	(srfi :13)
@@ -446,6 +448,96 @@
     (test-equal "hard 50ms soft 1000ms" count (length (filter string? r))))
   (close-socket! server-sock)
   (guard (e (else #t)) (thread-join! server-thread 0.1)))
+
+(print "Selector termination barriers")
+(let-values (((selector terminate)
+	      (make-socket-selector #f (lambda (event e) (raise e)))))
+  (terminate)
+  (test-assert "poller has exited when termination returns"
+	       (thread-join! (~ selector 'poll-thread) 5 #f))
+  (test-assert "dispatch has exited when termination returns"
+	       (thread-join! (~ selector 'dispatch-thread) 5 #f))
+  (test-assert "repeated termination" (terminate)))
+
+(let ((listener (make-server-socket "0"))
+      (entered (make-shared-queue))
+      (release (make-shared-queue))
+      (retried (make-shared-queue))
+      (pending-called (make-shared-queue))
+      (errors (make-shared-queue)))
+  (let-values (((selector terminate)
+		(make-socket-selector #f
+		 (lambda (event e) (shared-queue-put! errors e)))))
+    (let* ((port (number->string (socket-info-port (socket-info listener))))
+	   (client (make-client-socket "localhost" port))
+	   (peer (socket-accept listener))
+	   (pending-client (make-client-socket "localhost" port))
+	   (pending-peer (socket-accept listener)))
+      (selector peer
+	(lambda (sock e retry)
+	  (shared-queue-put! entered #t)
+	  (shared-queue-get! release)
+	  (shared-queue-put! retried (retry))))
+      (socket-send client #vu8(1))
+      (test-eqv "callback entered" #t (shared-queue-get! entered 5 #f))
+      (selector pending-peer
+	(lambda (sock e retry) (shared-queue-put! pending-called #t)))
+      (socket-send pending-client #vu8(1))
+      (let ((deadline (add-duration (current-time) (make-time time-duration 0 5))))
+	(let loop ()
+	  (cond ((zero? (native:socket-selector-size (~ selector 'native-selector))) #t)
+		((time>=? (current-time) deadline)
+		 (test-assert "second event was queued for dispatch" #f))
+		(else (thread-yield!) (loop)))))
+      (let ((stoppers (map (lambda (_)
+			    (thread-start! (make-thread terminate)))
+			  '(1 2))))
+	;; Taking the same lifecycle lock observes the transition, not elapsed time.
+	(let loop ()
+	  (mutex-lock! (~ selector 'lock))
+	  (let ((stopping? (~ selector 'stopping?)))
+	    (mutex-unlock! (~ selector 'lock))
+	    (unless stopping? (thread-yield!) (loop))))
+	(test-assert "termination waits for callback"
+		     (not (thread-join! (car stoppers) 0 #f)))
+	(shared-queue-put! release #t)
+	(for-each (lambda (t)
+		    (test-assert "concurrent termination completes"
+				 (thread-join! t 5 #f)))
+		  stoppers))
+      (test-eqv "retry during termination is cancelled"
+		#f (shared-queue-get! retried 5 'missing))
+      (test-eqv "shutdown does not report selector failures"
+		#f (shared-queue-get! errors 0 #f))
+      (test-eqv "pending callback is cancelled"
+		#f (shared-queue-get! pending-called 0 #f))
+      (let ((remaining (socket-selector-clear! selector)))
+	(test-assert "cancelled callback sockets remain available for cleanup"
+		     (and (memq peer remaining) (memq pending-peer remaining))))
+      (socket-close peer)
+      (socket-close client)
+      (socket-close pending-peer)
+      (socket-close pending-client)))
+  (socket-close listener))
+
+(let ((listener (make-server-socket "0"))
+      (returned (make-shared-queue)))
+  (let-values (((selector terminate) (make-socket-selector)))
+    (let* ((port (number->string (socket-info-port (socket-info listener))))
+	   (client (make-client-socket "localhost" port))
+	   (peer (socket-accept listener)))
+      (selector peer
+	(lambda (sock e retry)
+	  (terminate)
+	  (shared-queue-put! returned (retry))))
+      (socket-send client #vu8(1))
+      (test-eqv "callback can initiate its own termination"
+		#f (shared-queue-get! returned 5 'missing))
+      (test-assert "external termination joins callback-initiated shutdown"
+		   (terminate))
+      (socket-close peer)
+      (socket-close client)))
+  (socket-close listener))
 
 (test-end)
 
