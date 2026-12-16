@@ -382,10 +382,14 @@
   (test-assert "shutdown future-cancelled? (3)" (future-cancelled? f3))
   )
 
-(let ((e (make-executor 1 terminate-oldest-handler))
-      (f1 (future (class <executor-future>) (thread-sleep! 10)))
-      (f2 (future (class <executor-future>) (thread-sleep! 10)))
-      (f3 (future (class <executor-future>) (thread-sleep! 10))))
+;; Keep futures incomplete until cancellation, independent of elapsed time.
+(let* ((e (make-executor 1 terminate-oldest-handler))
+       (gate1 (make-shared-queue))
+       (gate2 (make-shared-queue))
+       (gate3 (make-shared-queue))
+       (f1 (future (class <executor-future>) (shared-queue-get! gate1)))
+       (f2 (future (class <executor-future>) (shared-queue-get! gate2)))
+       (f3 (future (class <executor-future>) (shared-queue-get! gate3))))
   (test-assert "terminate execute(1)" (executor? (execute-future! e f1)))
   (test-assert "terminate execute(2)" (executor? (execute-future! e f2)))
   (test-assert "terminate future-cancelled? (1)" (future-cancelled? f1))
