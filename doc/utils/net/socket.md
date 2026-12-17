@@ -145,6 +145,8 @@ polling thread and callback dispatch to exit before closing native resources.
 When invoked inside a selector callback or its error reporter, termination
 is initiated without waiting for that same thread; a later external call
 waits for completion. Callbacks must therefore return for termination to finish.
+If termination fails, external callers receive the coordinator thread's
+exception, including on subsequent calls; failure is not reported as completion.
 
 ###### [!Function] `socket-selector-clear!` _selector_
 

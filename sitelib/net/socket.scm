@@ -492,10 +492,7 @@
   ((native-selector :init-form (socket:make-socket-selector)
 		    :reader soket-selector-native-selector)
    (lock :init-form (make-mutex))
-   (stopping? :init-value #f)
    (closed? :init-value #f)
-   (poll-thread :init-value #f)
-   (dispatch-thread :init-value #f)
    (termination-thread :init-value #f)
    (remaining :init-form (make-eq-hashtable))
    (hard-timeout :init-keyword :hard-timeout :init-value #f)
@@ -509,7 +506,7 @@
 (define (socket-selector-clear! (s socket-selector?))
   (with-locking-mutex (slot-ref s 'lock)
     (lambda ()
-      (when (and (slot-ref s 'stopping?) (not (slot-ref s 'closed?)))
+      (when (and (slot-ref s 'termination-thread) (not (slot-ref s 'closed?)))
 	(assertion-violation 'socket-selector-clear!
 			     "Selector termination is still in progress" s))
       (let* ((remaining (slot-ref s 'remaining))
@@ -527,6 +524,7 @@
   (define selector (make <socket-selector>
 		     :hard-timeout hard-timeout
 		     :error-reporter error-reporter))
+  (define dispatch-thread #f)
   (define (on-error event e)
     (when (procedure? error-reporter)
       (guard (e (else #f)) (error-reporter event e))))
@@ -543,7 +541,7 @@
     (guard (e (else (on-error 'selector e) #f))
       (let loop ()
 	(if (with-locking-mutex (slot-ref selector 'lock)
-	      (lambda () (slot-ref selector 'stopping?)))
+	      (lambda () (slot-ref selector 'termination-thread)))
 	    #t
 	    (let-values (((socks timedouts)
 			  (socket-selector-wait! native-selector)))
@@ -560,7 +558,7 @@
 	  (unless (socket-closed? sock)
 	    (if (with-locking-mutex (slot-ref selector 'lock)
 		  (lambda ()
-		    (and (slot-ref selector 'stopping?)
+		    (and (slot-ref selector 'termination-thread)
 			 (begin
 			   (hashtable-set! (slot-ref selector 'remaining) sock #t)
 			   #t))))
@@ -569,7 +567,7 @@
 			 (case-lambda
 			  (() (push-socket selector sock on-read timeout #t))
 			  ((to) (push-socket selector sock on-read to #t)))))))))
-    (slot-set! selector 'dispatch-thread (current-thread))
+    (set! dispatch-thread (current-thread))
     (let loop ((e* (receiver)))
       (when e*
 	(for-each call-on-read e*)
@@ -584,6 +582,8 @@
   (define (terminate!)
     (define native-selector (slot-ref selector 'native-selector))
     (define (finish)
+      (with-locking-mutex (slot-ref selector 'lock)
+	(lambda () (socket-selector-interrupt! native-selector)))
       (thread-join! socket-poll-thread)
       (actor-send-message! on-read-actor #f)
       (actor-wait! on-read-actor)
@@ -600,17 +600,15 @@
 	     (lambda ()
 	       (or (slot-ref selector 'termination-thread)
 		   (let ((thread (make-thread finish (gensym "selector-stop-"))))
-		     (slot-set! selector 'stopping? #t)
-		     (socket-selector-interrupt! native-selector)
-		     (slot-set! selector 'termination-thread thread)
+		     ;; The coordinator first takes this lock, after publication.
 		     (thread-start! thread)
+		     (slot-set! selector 'termination-thread thread)
 		     thread))))))
       ;; A callback cannot join itself; the coordinator joins it after return.
       (unless (or (eq? (current-thread) socket-poll-thread)
-		  (eq? (current-thread) (slot-ref selector 'dispatch-thread)))
+		  (eq? (current-thread) dispatch-thread))
 	(thread-join! termination-thread))
       #t))
-  (slot-set! selector 'poll-thread socket-poll-thread)
   (actor-start! on-read-actor)
   (thread-start! socket-poll-thread)
   (values selector terminate!))
@@ -623,7 +621,7 @@
 	(s (->socket socket)))
     (with-locking-mutex (slot-ref selector 'lock)
       (lambda ()
-	(cond ((not (slot-ref selector 'stopping?))
+	(cond ((not (slot-ref selector 'termination-thread))
 	       (socket-selector-add! native-selector s to (list on-read socket to)))
 	      (retry?
 	       (hashtable-set! (slot-ref selector 'remaining) socket #t)
