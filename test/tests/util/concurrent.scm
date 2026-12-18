@@ -26,6 +26,28 @@
 (define executor-pool-size thread-pool-executor-pool-size)
 (define executor-max-pool-size thread-pool-executor-max-pool-size)
 
+(let ((pool (make-fork-join-pool 1))
+      (started (make-shared-queue))
+      (release (make-shared-queue))
+      (finished (make-shared-queue)))
+  (fork-join-pool-push-task! pool
+    (lambda ()
+      (shared-queue-put! started #t)
+      (shared-queue-get! release)
+      (fork-join-pool-push-task! pool
+	(lambda () (shared-queue-put! finished #t)))))
+  (test-assert "pool task is executing" (shared-queue-get! started 5 #f))
+  (test-eqv "empty queues do not mean completed tasks"
+	    #f (fork-join-pool-wait-all! pool 0))
+  (test-eqv "pool wait times out on an executing task"
+	    #f (fork-join-pool-wait-all! pool 20))
+  (shared-queue-put! release #t)
+  (test-eqv "pool waits for executing and nested tasks"
+	    #t (fork-join-pool-wait-all! pool 5000))
+  (test-eqv "nested task completed before wait returned"
+	    #t (shared-queue-get! finished 0 #f))
+  (fork-join-pool-shutdown! pool))
+
 ;; shared-queue
 (let ()
   (define (open-account initial-amount out)

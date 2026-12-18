@@ -1,6 +1,11 @@
 #!read-macro=sagittarius/bv-string
 (import (rnrs)
 	(net socket)
+	(sagittarius object)
+	(sagittarius sandbox)
+	(prefix (only (sagittarius socket) socket-selector-size
+		      socket-selector-wait! socket-selector-closed?
+		      close-socket-selector! socket-selector-add!) native:)
 	(rfc x509)
 	(srfi :1)
 	(srfi :13)
@@ -446,6 +451,277 @@
     (test-equal "hard 50ms soft 1000ms" count (length (filter string? r))))
   (close-socket! server-sock)
   (guard (e (else #t)) (thread-join! server-thread 0.1)))
+
+(print "Selector termination barriers")
+(let ((wait native:socket-selector-wait!)
+      (close native:close-socket-selector!)
+      (polling (make-shared-queue))
+      (dispatched (make-shared-queue))
+      (closing (make-shared-queue))
+      (poll-thread #f)
+      (dispatch-thread #f)
+      (listener (make-server-socket "0")))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(sagittarius socket) (socket-selector-wait! s . timeout)
+       (set! poll-thread (current-thread))
+       (shared-queue-put! polling (cons (current-thread) s))
+       (apply wait s timeout))
+     (define-in-sandbox '(sagittarius socket) (close-socket-selector! s)
+       (shared-queue-put! closing
+	 (map (lambda (thread) (not (eq? 'running (thread-join! thread 0 'running))))
+	      (list poll-thread dispatch-thread)))
+       (close s))
+     (let-values (((selector terminate) (make-socket-selector)))
+       (let* ((port (number->string (socket-info-port (socket-info listener))))
+	      (client (make-client-socket "localhost" port))
+	      (peer (socket-accept listener))
+	      (poller (shared-queue-get! polling 5)))
+	 (selector peer
+	   (lambda (sock e retry)
+	     (set! dispatch-thread (current-thread))
+	     (shared-queue-put! dispatched (current-thread))))
+	 (socket-send client #vu8(1))
+	 (let ((dispatcher (shared-queue-get! dispatched 5)))
+	   (terminate)
+	   (test-assert "poller has exited when termination returns"
+			(thread-join! (car poller) 5 #f))
+	   (test-assert "dispatch has exited when termination returns"
+			(thread-join! dispatcher 5 #f)))
+	 (test-equal "both threads exit before native destruction"
+		     '(#t #t) (shared-queue-get! closing 5))
+	 (test-assert "termination closes the native selector"
+		      (native:socket-selector-closed? (cdr poller)))
+	 (test-equal "callback-owned sockets are not reclaimed"
+		     '() (socket-selector-clear! selector))
+	 (test-assert "repeated termination" (terminate))
+	 (socket-close peer)
+	 (socket-close client)))))
+  (socket-close listener))
+
+(let ((listener (make-server-socket "0"))
+      (entered (make-shared-queue))
+      (release (make-shared-queue))
+      (retried (make-shared-queue))
+      (pending-called (make-shared-queue))
+      (errors (make-shared-queue)))
+  (let-values (((selector terminate)
+		(make-socket-selector #f
+		 (lambda (event e) (shared-queue-put! errors e)))))
+    (let* ((port (number->string (socket-info-port (socket-info listener))))
+	   (client (make-client-socket "localhost" port))
+	   (peer (socket-accept listener))
+	   (pending-client (make-client-socket "localhost" port))
+	   (pending-peer (socket-accept listener)))
+      (selector peer
+	(lambda (sock e retry)
+	  (shared-queue-put! entered #t)
+	  (shared-queue-get! release)
+	  (shared-queue-put! retried (retry))))
+      (socket-send client #vu8(1))
+      (test-eqv "callback entered" #t (shared-queue-get! entered 5 #f))
+      (selector pending-peer
+	(lambda (sock e retry) (shared-queue-put! pending-called #t)))
+      (socket-send pending-client #vu8(1))
+      (let ((deadline (add-duration (current-time) (make-time time-duration 0 5))))
+	(let loop ()
+	  (cond ((zero? (native:socket-selector-size (~ selector 'native-selector))) #t)
+		((time>=? (current-time) deadline)
+		 (test-assert "second event was queued for dispatch" #f))
+		(else (thread-yield!) (loop)))))
+      (let ((stoppers (map (lambda (_)
+			    (thread-start! (make-thread terminate)))
+			  '(1 2))))
+	;; Taking the same lifecycle lock observes the transition, not elapsed time.
+	(let loop ()
+	  (mutex-lock! (~ selector 'lock))
+	  (let ((stopping? (~ selector 'termination-thread)))
+	    (mutex-unlock! (~ selector 'lock))
+	    (unless stopping? (thread-yield!) (loop))))
+	(test-assert "termination waits for callback"
+		     (not (thread-join! (car stoppers) 0 #f)))
+	(test-error "clear rejects in-progress termination" assertion-violation?
+		    (socket-selector-clear! selector))
+	(test-error "registration rejects in-progress termination" assertion-violation?
+		    (selector peer (lambda (sock e retry) #f)))
+	(shared-queue-put! release #t)
+	(for-each (lambda (t)
+		    (test-assert "concurrent termination completes"
+				 (thread-join! t 5 #f)))
+		  stoppers))
+      (test-eqv "retry during termination is cancelled"
+		#f (shared-queue-get! retried 5 'missing))
+      (test-eqv "shutdown does not report selector failures"
+		#f (shared-queue-get! errors 0 #f))
+      (test-eqv "pending callback is cancelled"
+		#f (shared-queue-get! pending-called 0 #f))
+      (let ((remaining (socket-selector-clear! selector)))
+	(test-assert "cancelled callback sockets remain available for cleanup"
+		     (and (memq peer remaining) (memq pending-peer remaining))))
+      (test-equal "repeated clear does not return cancelled sockets twice"
+		  '() (socket-selector-clear! selector))
+      (socket-close peer)
+      (socket-close client)
+      (socket-close pending-peer)
+      (socket-close pending-client)))
+  (socket-close listener))
+
+(let ((listener (make-server-socket "0"))
+      (returned (make-shared-queue)))
+  (let-values (((selector terminate) (make-socket-selector)))
+    (let* ((port (number->string (socket-info-port (socket-info listener))))
+	   (client (make-client-socket "localhost" port))
+	   (peer (socket-accept listener)))
+      (selector peer
+	(lambda (sock e retry)
+	  (thread-specific-set! (current-thread) #f)
+	  (terminate)
+	  (shared-queue-put! returned (retry))))
+      (socket-send client #vu8(1))
+      (test-eqv "callback can initiate its own termination"
+		#f (shared-queue-get! returned 5 'missing))
+      (test-assert "external termination joins callback-initiated shutdown"
+		   (terminate))
+      (socket-close peer)
+      (socket-close client)))
+  (socket-close listener))
+
+(let ((listener (make-server-socket "0"))
+      (reported (make-shared-queue))
+      (failure (condition (make-error) (make-message-condition "callback failure")))
+      (terminate #f))
+  (let-values (((selector stop)
+		(make-socket-selector #f
+		 (lambda (event e)
+		   (shared-queue-put! reported
+		     (list event (condition-message e) (terminate)))))))
+    (set! terminate stop)
+    (let* ((port (number->string (socket-info-port (socket-info listener))))
+	   (client (make-client-socket "localhost" port))
+	   (peer (socket-accept listener)))
+      (selector peer (lambda (sock e retry) (raise failure)))
+      (socket-send client #vu8(1))
+      (test-equal "dispatch error reporter can initiate termination"
+		  '(on-read "callback failure" #t) (shared-queue-get! reported 5))
+      (test-assert "external caller joins reporter-initiated termination" (stop))
+      (socket-close peer)
+      (socket-close client)))
+  (socket-close listener))
+
+(let ((entered (make-shared-queue))
+      (release (make-shared-queue))
+      (reported (make-shared-queue))
+      (failure (condition (make-error) (make-message-condition "poll failure")))
+      (terminate #f))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(sagittarius socket) (socket-selector-wait! s . timeout)
+       (shared-queue-put! entered (current-thread))
+       (shared-queue-get! release)
+       (raise failure))
+     (let-values (((selector stop)
+		   (make-socket-selector #f
+		    (lambda (event e)
+		      (shared-queue-put! reported
+			(list event (condition-message e) (terminate)))))))
+       (set! terminate stop)
+       (let ((poller (shared-queue-get! entered 5)))
+	 (shared-queue-put! release #t)
+	 (test-equal "poll error reporter can initiate termination"
+		     '(selector "poll failure" #t) (shared-queue-get! reported 5))
+	 (test-assert "external caller joins failed poller shutdown" (stop))
+	 (test-eqv "failed poller has exited" #f (thread-join! poller 5 'pending))
+	 (test-equal "clear after poll failure is Scheme-only"
+		     '() (socket-selector-clear! selector)))))))
+
+(let ((add native:socket-selector-add!)
+      (entered (make-shared-queue))
+      (release (make-shared-queue))
+      (stopping (make-shared-queue))
+      (listener (make-server-socket "0")))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(sagittarius socket) (socket-selector-add! . args)
+       (shared-queue-put! entered #t)
+       (shared-queue-get! release)
+       (apply add args))
+     (let-values (((selector stop) (make-socket-selector)))
+       (let ((registration
+	      (thread-start!
+	       (make-thread
+		(lambda () (selector listener (lambda (sock e retry) #f)) #t)))))
+	 (shared-queue-get! entered 5)
+	 (let ((stopper
+		(thread-start!
+		 (make-thread
+		  (lambda ()
+		    (shared-queue-put! stopping #t)
+		    (stop))))))
+	   (shared-queue-get! stopping 5)
+	   (test-eqv "stop cannot pass a registration holding the selector lock"
+		     'pending (thread-join! stopper 0 'pending))
+	   (shared-queue-put! release #t)
+	   (test-assert "racing registration completes" (thread-join! registration 5 #f))
+	   (test-assert "stop waits for racing registration" (thread-join! stopper 5 #f))
+	   (test-equal "racing registration remains recoverable"
+		       (list listener) (socket-selector-clear! selector))
+	   (test-error "registration after completion is rejected" assertion-violation?
+		       (selector listener (lambda (sock e retry) #f))))))))
+  (socket-close listener))
+
+(let ((start-thread thread-start!)
+      (fail-next? #f))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(sagittarius threads) (thread-start! thread)
+       (if fail-next?
+	   (begin
+	     (set! fail-next? #f)
+	     (error 'selector-test "injected thread startup failure"))
+	   (start-thread thread)))
+     (let-values (((selector stop) (make-socket-selector)))
+       (set! fail-next? #t)
+       (test-error "coordinator startup failure is reported"
+		   (lambda (e)
+		     (and (message-condition? e)
+			  (string=? "injected thread startup failure" (condition-message e))))
+		   (stop))
+       (let ((stopper (thread-start! (make-thread stop))))
+	 (test-assert "startup failure does not publish an unstarted coordinator"
+		      (thread-join! stopper 5 #f)))))))
+
+(let ((close native:close-socket-selector!)
+      (native #f)
+      (attempts 0)
+      (release (make-shared-queue)))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(sagittarius socket) (close-socket-selector! s)
+       (set! native s)
+       (set! attempts (+ attempts 1))
+       (error 'selector-test "injected close failure"))
+     (let-values (((selector stop) (make-socket-selector)))
+       (define (try-stop)
+	 (guard (e ((uncaught-exception? e)
+		    (condition-message (uncaught-exception-reason e))))
+	   (stop)
+	   'unexpected-success))
+       (let ((stoppers
+	      (map (lambda (i)
+		     (thread-start!
+		      (make-thread
+		       (lambda () (shared-queue-get! release) (try-stop)))))
+		   '(1 2 3))))
+	 (for-each (lambda (i) (shared-queue-put! release #t)) stoppers)
+	 (test-equal "concurrent callers observe the coordinator failure"
+		     '("injected close failure" "injected close failure" "injected close failure")
+		     (map (lambda (thread) (thread-join! thread 5 'pending)) stoppers))
+	 (test-equal "repeated termination preserves failure"
+		     "injected close failure" (try-stop))
+	 (test-equal "only one coordinator attempts native destruction" 1 attempts)
+	 (test-error "failed termination is not mistaken for closed" assertion-violation?
+		     (socket-selector-clear! selector))
+	 (close native))))))
 
 (test-end)
 

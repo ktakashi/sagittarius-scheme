@@ -70,6 +70,7 @@
 	    (net server monitor)
 	    (rfc x509)
 	    (srfi :18)
+	    (only (sagittarius threads) with-locking-mutex)
 	    (srfi :19)
 	    (util concurrent))
 
@@ -157,6 +158,8 @@
      (server-stopped :init-keyword :server-stopped)
      (server-stopped-put :init-keyword :server-stopped-put)
      (stop-request   :init-value #f)
+     (lifecycle-lock :init-form (make-mutex))
+     (connections    :init-form (make-eq-hashtable))
      (port           :init-keyword :port)
      (running-port   :init-keyword :running-port :reader server-port)
      (shutdown-port  :init-value #f :reader server-shutdown-port)
@@ -179,18 +182,37 @@
   (define (make-server-config . opt) (apply make <server-config> opt))
 
   (define (server-detach-socket! server socket)
+    (with-locking-mutex (~ server 'lifecycle-lock)
+      (lambda () (hashtable-delete! (~ server 'connections) socket)))
     (shared-queue-put! (~ server 'detached) socket))
   
   (define (stop-server server)
     (define terminate (~ server 'selector-terminate))
-    (set! (~ server 'stop-request) #t)
-    (terminate)
-    (fork-join-pool-wait-all! (~ server 'fork-join-pool)
-			      (~ server 'config 'grace-period))
-    (let ((socks (socket-selector-clear! (~ server 'socket-selector))))
-      (for-each close-socket socks))
-    (set! (~ server 'server-sockets) #f)
-    ((~ server 'server-stopped-put) #t))
+    (define owner?
+      (with-locking-mutex (~ server 'lifecycle-lock)
+	(lambda ()
+	  (and (not (server-stopping? server))
+	       (begin (set! (~ server 'stop-request) #t) #t)))))
+    (if owner?
+	(begin
+	  (for-each close-socket (~ server 'server-sockets))
+	  (when (~ server 'stopper-socket)
+	    (close-socket (~ server 'stopper-socket)))
+	  (fork-join-pool-wait-all! (~ server 'fork-join-pool)
+				   (~ server 'config 'grace-period))
+	  (terminate)
+	  (fork-join-pool-shutdown! (~ server 'fork-join-pool))
+	  (with-locking-mutex (~ server 'lifecycle-lock)
+	    (lambda ()
+	      (for-each close-socket
+			(vector->list (hashtable-keys (~ server 'connections))))
+	      (hashtable-clear! (~ server 'connections))))
+	  (for-each close-socket
+		    (socket-selector-clear! (~ server 'socket-selector)))
+	  (set! (~ server 'server-sockets) #f)
+	  ((~ server 'server-stopped-put) #t)
+	  #t)
+	(begin (wait-server-stop! server) #f)))
     
   (define (make-simple-server port handler
 			      :key (server-class <simple-server>)
@@ -231,39 +253,58 @@
     (define close-socket? (~ config 'close-socket?))
     (define option (config->socket-option config))
 
+    (define (close-connection! socket)
+      (with-locking-mutex (~ server 'lifecycle-lock)
+	(lambda ()
+	  (hashtable-delete! (~ server 'connections) socket)
+	  (close-socket socket))))
     (define (handle-exception e socket)
       (cond ((~ config 'exception-handler) =>
 	     (lambda (eh)
 	       (guard (e (else #f)) (eh server socket e))
-	       (close-socket socket)))
-	    (else (close-socket socket))))
+	       (close-connection! socket)))
+	    (else (close-connection! socket))))
     ;; accepted socket task
     (define (socket-task socket e retry)
       (if e
 	  (handle-exception e socket)
-	  (fork-join-pool-push-task! pool
+	  (with-locking-mutex (~ server 'lifecycle-lock)
 	    (lambda ()
-	      (guard (e (else (handle-exception e socket)))
-		(handler server socket)
-		(unless (shared-queue-remove! detached socket)
-		  (if close-socket?
-		      (close-socket socket)
-		      (retry))))))))
+	      (if (server-stopping? server)
+		  (begin
+		    (hashtable-delete! (~ server 'connections) socket)
+		    (close-socket socket))
+		  (fork-join-pool-push-task! pool
+		    (lambda ()
+		      (guard (e (else (handle-exception e socket)))
+			(handler server socket)
+			(unless (shared-queue-remove! detached socket)
+			  (with-locking-mutex (~ server 'lifecycle-lock)
+			    (lambda ()
+			      (if (or close-socket? (server-stopping? server)
+				      (socket-closed? socket))
+				  (begin
+				    (hashtable-delete! (~ server 'connections) socket)
+				    (close-socket socket))
+				  (retry)))))))))))))
 
     (define (socket-dispatch sock e retry)
-      (unless (server-stopping? server)
-	(unless e
-	  (let ((client-socket (socket-accept sock)))
-	    (selector client-socket socket-task)))
-	(retry)))
+      (with-locking-mutex (~ server 'lifecycle-lock)
+	(lambda ()
+	  (unless (server-stopping? server)
+	    (unless e
+	      (let ((client-socket (socket-accept sock)))
+		(hashtable-set! (~ server 'connections) client-socket #t)
+		(selector client-socket socket-task)))
+	    (retry)))))
     (define (stop-process sock e retry)
       (cond ((socket-accept sock) =>
 	     (lambda (client-sock)
 	       (guard (e (else #t))
 		 (cond (((~ config 'shutdown-handler) server client-sock)
-			(stop-server server)
 			(close-socket client-sock)
-			(close-socket sock))
+			(thread-start!
+			 (make-thread (lambda () (stop-server server)))))
 		       (else (close-socket client-sock)
 			     (retry))))))
 	    (else (retry))))
@@ -350,12 +391,8 @@
     (unless (server? server)
       (assertion-violation 'start-server! "server object required" server))
     (unless (server-stopped? server)
-      (let ((ohandler (~ server 'config 'shutdown-handler)))
-	(set! (~ server 'config 'shutdown-handler) default-shutdown-handler)
-	(stop-server server)
-	(set! (~ server 'config 'shutdown-handler) ohandler))
-      ;; should this be here?
-      (apply on-server-stop! server opt)))
+      (when (stop-server server)
+	(apply on-server-stop! server opt))))
 
   (define (wait-server-stop! server :optional (timeout #f))
     (or (server-stopped? server)
