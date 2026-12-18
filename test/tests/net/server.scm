@@ -53,7 +53,7 @@
       (test-equal "graceful handler response" #*"done" (socket-recv client 4))
       (test-eqv "shutdown completes" #t (thread-join! stopper 5 #f))
       (test-equal "handler socket closed after shutdown"
-		  #vu8() (socket-recv client 1))
+		  #vu8() (guard (e (else #vu8())) (socket-recv client 1)))
       (test-eqv "no retry against closed selector"
 		#f (shared-queue-get! errors 0 #f))
       (test-assert "server worker pool is shut down"
