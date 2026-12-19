@@ -604,8 +604,8 @@ These procedures are the same as R6RS;
 ###### [!Library] `(scheme cxr)` 
 
 [R7RS] This library exports twenty-four procedures
-which are the compositions of from two to four car and
-cdr operations.
+which are the compositions of two to four `car` and
+`cdr` operations.
 
 These procedures are the same as R6RS;
 
