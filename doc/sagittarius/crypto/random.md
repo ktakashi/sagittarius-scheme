@@ -38,16 +38,16 @@ This is a system, platform dependent, PRNG. For example, this PRNG reads
 from file descriptor of `/dev/urandom` on Linux or other POSIX environment
 if the device exists.
 
-Ths PRNG is slow as it requires I/O. Also can't be pseudo random generator
+The PRNG is slow as it requires I/O. Also can't be pseudo random generator
 described below.
 
 ### [§4] Random generator
 
-Random generator has a hierachical class structure. If you only use
+Random generator has a hierarchical class structure. If you only use
 the provided PRNGs, you don't have to care about it. However, if you
 want to make a custom algorithm which is not supported by the library,
 then you may need to know how to enhance it. Creating a custom random 
-generator is described the below section.
+generator is described the section below.
 
 ```
                                <random-generator>
@@ -86,7 +86,7 @@ given _random-generator_.
 ###### [!Function] `random-generator-read-random-bytes!` (_random-generator_ `random-generator?`) (_out_ `bytevector?`) :optional _start_ _length_
 
 Reads random data from _random-generator_, and fill them into _out_.  
-If optional arguments _starts_ and _length_ are specified, then it specifies
+If optional arguments _start_ and _length_ are specified, then it specifies
 the range of the output bytevector.
 
 ###### [!Function] `random-generator-randomize!` (_random-generator_ `random-generator?`) (_seed_ `bytevector?`) :optional _start_ _length_
@@ -103,9 +103,9 @@ Returns a random integer of range 0 <= n <= _bound_.
 ###### [!Function] `secure-random-generator` _descriptor_ _opts_ _..._
 
 Creates a pseudo or secure random generator, respectively.  
-If the given _descriptor_ is PRNG descrptor, then these procedure
-creates builtin random generator ignoreing the given _opts_.  
-If the given _descriptor_ is not PRNG descrptor, then these procedure
+If the given _descriptor_ is PRNG descriptor, then these procedure
+creates builtin random generator ignoring the given _opts_.  
+If the given _descriptor_ is not PRNG descriptor, then these procedure
 call `make-custom-random-generator` method passing _descriptor_ and
 _opts_.
 

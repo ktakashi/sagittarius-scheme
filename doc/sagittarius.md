@@ -298,7 +298,7 @@ comparing procedure, respectively.
 
 ###### [!Function] `hashtable-values`  _hashtable_
 
-Returns all _hashtable_'s values. This procedure is for consistancy of
+Returns all _hashtable_'s values. This procedure is for consistency of
 `hashtable-keys`.
 
 ###### [!Function] `hashtable-keys-list`  _hashtable_
@@ -747,7 +747,7 @@ removed entry. This is only for GC friendliness.
 
 Converts given bytevector _bytevector_ to exact integer. If optional
 argument _start_ is given, conversion starts with index _start_. If
-optional argument _end_ is given, convertion ends by index _end_. The
+optional argument _end_ is given, conversion ends by index _end_. The
 conversion only happens in big endian. 
 
 The first form converts to signed integer and the rest convert to unsigned
@@ -914,7 +914,7 @@ equivalent to:
 
 Returns #t if the given _obj_ is an immutable string, otherwise #f.
 
-Immutable strings are one of the followings:
+Immutable strings are one of the following:
 
 - String literals. (i.e. `"abc"`)
 - Strings converted to immutable string by `string->istring`

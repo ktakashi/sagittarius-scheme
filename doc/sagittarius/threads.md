@@ -24,7 +24,7 @@ To run it, users must explicitly call the `thread-start!` procedure.
 
 The optional argument _name_ gives the thread a name. The name can be
 retrieved calling `thread-name` procedure. If the argument is not given,
-then the `make-thread` procedures creates an unique name.
+then the `make-thread` procedures creates a unique name.
 
 
 ###### [!Function] `thread-name`  _thread_
@@ -129,7 +129,7 @@ outside of Sagittarius process.
 [SRFI-18] Returns a new mutex. 
 
 The optional argument _name_ gives the mutex a name. If it's not specified,
-then the procedure makes an unique name.
+then the procedure makes a unique name.
 
 ###### [!Function] `mutex-name`  _mutex_
 
@@ -143,7 +143,7 @@ then the procedure makes an unique name.
 
 [SRFI-18] Stores the _obj_ to given _mutex_'s specific slot.
 
-###### [!Function] `mutex-state`  _mutex_ _obj_
+###### [!Function] `mutex-state`  _mutex_
 
 [SRFI-18] Returns the state of given _mutex_.
 
@@ -178,7 +178,7 @@ otherwise #f.
 [SRFI-18] Returns a new condition variable.
 
 The optional argument _name_ gives the condition variable a name. If 
-it's not specified, then the procedure makes an unique name.
+it's not specified, then the procedure makes a unique name.
 
 ###### [!Function] `condition-variable-name`  _cv_
 

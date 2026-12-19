@@ -1,10 +1,10 @@
 [§1] CLOS {#clos}
 =============
 
-Since Sagittarius version 0.3.0, we supports CLOS so that all Scheme objects
-have its class. For example `1` is instance of `<integer>` class.
+Since Sagittarius version 0.3.0, we support CLOS so that all Scheme objects
+have their class. For example `1` is instance of `<integer>` class.
 
-However CLOS has huge features and I don't have intension to implement all of
+However CLOS has huge features and I don't have intention to implement all of
 it.
 
 This section does not describe CLOS itself.
@@ -51,7 +51,7 @@ Slot specifiers:
 
 `:init-form`
 : Similar with `:init-keyword` but this keyword takes expression which
-  will be evaluated at initialiation time.
+  will be evaluated at initialization time.
 
 `:reader`
 : This keyword creates a procedure takes 1 argument an instance of the class
@@ -62,7 +62,7 @@ Slot specifiers:
   and object to set the slot value with given object, so users can set the
   slot without using `slot-set!` procedure.
 
-_opttions_ can specify the metaclass of this class with keyword 
+_options_ can specify the metaclass of this class with keyword 
 `:metaclass`. 
 
 NOTE: Current implementation does not support `:allocation` keyword
@@ -112,7 +112,7 @@ Sets the slot value _value_ with specified _slot-name_.
 
 ###### [!Function] `slot-bound?`  _obj_ _slot-name_
 
-Returns #t if the slot value specified _slot-name_ is bounded,
+Returns #t if the slot value specified _slot-name_ is bound,
 otherwise #f.
 
 ###### [!Generic] `make`  _class_ _args_ _..._
@@ -150,11 +150,11 @@ Returns the slot value according to the given _class_.
 It is an error if the given _slot-name_ doesn't exist in the _class_.
 
 
-###### [!Function] `slot-set-using-accessor!`  _class_ _object_ _slot-name_ _value_
+###### [!Function] `slot-set-using-class!`  _class_ _object_ _slot-name_ _value_
 
 This procedure is for MOP.
 
-Sets the slot value _value_ to _object_ accoring to the given 
+Sets the slot value _value_ to _object_ according to the given 
 _class_.
 
 It is an error if the given _slot-name_ doesn't exist in the _class_.
@@ -164,7 +164,7 @@ It is an error if the given _slot-name_ doesn't exist in the _class_.
 
 This procedure is for MOP.
 
-Returns #t if the slot is bounded according to the given _class_,
+Returns #t if the slot is bound according to the given _class_,
 otherwise #f.
 
 It is an error if the given _slot-name_ doesn't exist in the _class_.

@@ -2,7 +2,7 @@
 =============
 
 Sagittarius supports the latest Scheme standard R7RS. Even though the R7RS
-has incompatible from R6RS, however users can use both R6RS and R7RS libraries
+has incompatible with R6RS, however users can use both R6RS and R7RS libraries
 seamlessly.
 
 [§2] R7RS library system
@@ -13,7 +13,7 @@ around. However syntaxes are different. User can choose which syntax use.
 
 ###### [!Syntax] `define-library`  _name_ _clauses_
 
-[R7RS]_name_ must be a list which can only contains symbol or exact
+[R7RS] _name_ must be a list which can only contain symbol or exact
 integer.
 
 _clauses_ may be one of these:
@@ -53,7 +53,7 @@ procedures are explicitly said 'the same as R6RS'.
 
 ###### [!Library] `(scheme base)` 
 
-[R7RS]R7RS base library.
+[R7RS] R7RS base library.
 
 These procedures/macros are the same as R6RS;
 
@@ -554,7 +554,7 @@ Exported macro is the same as R6RS;
 
 ###### [!Library] `(scheme char)` 
 
-[R7RS]This library exports procedures for dealing with Unicode character
+[R7RS] This library exports procedures for dealing with Unicode character
 operations.
 
 
@@ -593,7 +593,7 @@ This procedure is extended from R7RS definition.
 
 ###### [!Library] `(scheme complex)` 
 
-[R7RS]This library exports procedures for complex numbers.
+[R7RS] This library exports procedures for complex numbers.
 
 These procedures are the same as R6RS;
 
@@ -603,13 +603,13 @@ These procedures are the same as R6RS;
 
 ###### [!Library] `(scheme cxr)` 
 
-[R7RS]This library exports twenty-four procedures
-which are the compositions of from three to four car and
+[R7RS] This library exports twenty-four procedures
+which are the compositions of from two to four car and
 cdr operations.
 
 These procedures are the same as R6RS;
 
-``````````scheme
+```scheme
 caaaar caaadr
 caaar caadar
 caaddr caadr
@@ -622,7 +622,7 @@ cdaddr cdadr
 cddaar cddadr
 cddar cdddar
 cddddr cdddr
-``````````
+```
 
 
 
@@ -630,7 +630,7 @@ cddddr cdddr
 
 ###### [!Library] `(scheme eval)` 
 
-[R7RS]This library exports exports procedures for evaluating
+[R7RS] This library exports exports procedures for evaluating
 Scheme data as programs.
 
 These procedures are the same as R6RS;
@@ -641,7 +641,7 @@ These procedures are the same as R6RS;
 
 ###### [!Library] `(scheme file)` 
 
-[R7RS]This library exports procedures for accessing files.
+[R7RS] This library exports procedures for accessing files.
 
 These procedures are the same as R6RS;
 
@@ -665,7 +665,7 @@ _file_, respectively.
 
 ###### [!Library] `(scheme inexact)` 
 
-[R7RS]This library exports procedures for inexact value.
+[R7RS] This library exports procedures for inexact value.
 
 These procedures are the same as R6RS;
 
@@ -675,7 +675,7 @@ These procedures are the same as R6RS;
 
 ###### [!Library] `(scheme lazy)` 
 
-[R7RS]This library exports procedures and syntax
+[R7RS] This library exports procedures and syntax
 keywords for lazy evaluation.
 
 These procedures/macros are the same as R6RS;
@@ -695,7 +695,7 @@ to `(force _expression_)`, while forcing the result of
 
 ###### [!Library] `(scheme load)` 
 
-[R7RS]This library exports procedures for loading Scheme expressions
+[R7RS] This library exports procedures for loading Scheme expressions
 from files.
 
 
@@ -736,7 +736,7 @@ Returns alist of environment variables.
 
 ###### [!Library] `(scheme read)` 
 
-[R7RS]This library exports procedures for reading Scheme objects.
+[R7RS] This library exports procedures for reading Scheme objects.
 
 
 ###### [!Function] `read`  _:optional_ _port_
@@ -747,7 +747,7 @@ Renaming export of `read/ss`.
 
 ###### [!Library] `(scheme repl)` 
 
-[R7RS]This library library exports the
+[R7RS] This library library exports the
 `interaction-environment` procedure.
 
 ###### [!Function] `interaction-environment` 
@@ -758,7 +758,7 @@ Returns interaction environment.
 
 ###### [!Library] `(scheme time)` 
 
-[R7RS]This library provides access to time-related values.
+[R7RS] This library provides access to time-related values.
 
 
 ###### [!Function] `current-jiffy` 
@@ -779,9 +779,9 @@ International Atomic Time (TAI) scale.
 
 ###### [!Library] `(scheme write)` 
 
-[R7RS]This library exports procedures for writing Scheme objects.
+[R7RS] This library exports procedures for writing Scheme objects.
 
-This procedures is the same as R6RS
+These procedures are the same as R6RS
 `display`
 
 ###### [!Function] `write`  _obj_ _:optional_ _(output-port_ _(current-output-port))_
@@ -801,7 +801,7 @@ Renaming export of `write/ss` and `write`, respectively.
 
 ###### [!Library] `(scheme r5rs)` 
 
-[R7RS]The (scheme r5rs) library provides the identifiers defined
+[R7RS] The (scheme r5rs) library provides the identifiers defined
 by R5RS, except that `transcript-on` and `transcript-off` are
 not present. Note that the `exact` and `inexact` procedures
 appear under their R5RS names `inexact->exact` and 

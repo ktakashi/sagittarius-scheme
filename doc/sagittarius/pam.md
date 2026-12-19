@@ -61,7 +61,7 @@ by root permission.
 
 ###### [!Library] `(sagittarius pam)`  **[@since] `0.9.14`**
 
-Provising platform user authentication mechanism.
+Provides platform user authentication mechanism.
 
 ###### [!Function] `passwd?` _obj_
 
@@ -71,7 +71,7 @@ The passwd object represents `struct passwd` in C.
 
 ###### [!Function] `get-passwd` (_user_ `string?`)
 
-Retrieves information of _user_, if the _user_ doesn't exists,
+Retrieves information of _user_, if the _user_ doesn't exist,
 then returns `#f`.
 
 ###### [!Function] `passwd-name` (_pw_ `passwd?`)
@@ -130,11 +130,11 @@ A prompt format is below
 _type_ is a symbol of one of the followings
 
 `echo-off`
-: Show the `message` and recieve user input without echoing, then
+: Show the `message` and receive user input without echoing, then
   return the value
 
 `echo-on`
-: Show the `message` and recieve user input, then return the value
+: Show the `message` and receive user input, then return the value
 
 `error`
 : Show the `message` on error output

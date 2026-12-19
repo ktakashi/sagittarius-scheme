@@ -10,7 +10,7 @@ This is for version @@(sagittarius-version)@@.
 =============
 
 This is a users' guide and reference manual of Sagittarius Scheme system. Here
-I tried to describe the points which are not conformed to R6RS.
+I tried to describe the points which are not compliant to R6RS.
 
 The target readers are those who already know Scheme and want to write useful
 programs in Sagittarius.
@@ -96,7 +96,7 @@ Generic
 Method
 : A method
 
-For functions, syntaxes, or macros, the the entry may be followed by one or more
+For functions, syntaxes, or macros, the entry may be followed by one or more
 arguments. In the arguments list, following notations may appear.
 
 _arg ..._

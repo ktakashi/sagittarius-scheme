@@ -123,7 +123,7 @@ Wait for an incoming connection request and returns a fresh connected client
 socket. The returned socket is blocking, even if _socket_ is nonblocking.
 Use `socket-nonblocking!` to make the returned socket nonblocking if needed.
 
-This procedures is a thin wrapper of POSIX's `accept(2)`.
+This procedure is a thin wrapper of POSIX's `accept(2)`.
 
 If the calling thread is interrupted by `thread-interrupt!`, then
 the procedure returns #f.
@@ -136,7 +136,7 @@ _Socket_ must be a socket object.
 Receives a binary data block from given socket. If zero length bytevector is
 returned, it means the peer connection is closed.
 
-This procedures is a thin wrapper of POSIX's `recv(2)`.
+This procedure is a thin wrapper of POSIX's `recv(2)`.
 
 
 ###### [!Function] `socket-send` _socket_ _bytevector_ :optional (_flags_ `0`)
@@ -145,7 +145,7 @@ _Socket_ must be a socket object.
 
 Sends a binary data block to given socket and returns the sent data size.
 
-This procedures is a thin wrapper of POSIX's `send(2)`.
+This procedure is a thin wrapper of POSIX's `send(2)`.
 
 
 ###### [!Function] `socket-shutdown` _socket_ _how_
@@ -231,7 +231,7 @@ IP address and port number. These information is retrieved from getsockname(2).
 
 _Socket_ must be a socket object.
 
-Returns 3 values; hostname, IP address and port number. This procedures is
+Returns 3 values; hostname, IP address and port number. This procedure is
 for convenience to handle socket info object.
 
 The keyword argument specifies which socket info it should retrieve. If the
@@ -262,12 +262,12 @@ The low level socket APIs are almost compatible with BSD socket.
 
 #### [§4] Socket
 
-###### [!Function] `socket-sendto` _socket_ _bvtevector_ _sockaddr_ :optional (_flags_ `0`)
+###### [!Function] `socket-sendto` _socket_ _bytevector_ _sockaddr_ :optional (_flags_ `0`)
 
 Sends a binary data block to given sockaddr and returns the
 sent data size.
 
-This procedures is a thin wrapper of POSIX's `sendto (2)`.
+This procedure is a thin wrapper of POSIX's `sendto (2)`.
 
 
 ###### [!Function] `socket-recvfrom` _socket_ _sockaddr_ :optional (_flags_ `0`)
@@ -275,7 +275,7 @@ This procedures is a thin wrapper of POSIX's `sendto (2)`.
 Receives a binary data block from given sockaddr. If zero length
 bytevector is returned, it means the peer connection is closed.
 
-This procedures is a thin wrapper of POSIX's `recvfrom (2)`.
+This procedure is a thin wrapper of POSIX's `recvfrom (2)`.
 
 
 ###### [!Function] `make-socket` _ai-family_ _ai-socktype_ _ai-protocol_

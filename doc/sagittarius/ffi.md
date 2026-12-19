@@ -378,7 +378,7 @@ is required, then use `void*` and bytevector.
 _proc_ must be a procedure takes the same number of arguments as
 _argument-types_ list.
 
-Created callbacks are stored intarnal static storage to avoid to get GCed.
+Created callbacks are stored internal static storage to avoid to get GCed.
 This is because C functions which accept callback may hold the given callback
 in their storage which could be outside of Sagittarius GC root. So it is
 users' responsibility to release created callback to avoid memory leak. To
@@ -409,7 +409,7 @@ Returns #t if _obj_ is FFI pointer object, otherwise #f.
 
 Converts given _integer_ to pointer object.
 
-To represents NULL pointer, you can write like this;
+To represent NULL pointer, you can write like this;
 ``(integer->pointer 0)`` => ``#\<pointer 0x0>``
 
 
@@ -430,7 +430,7 @@ a half of bits and returning value is needed only a half of bits.
 For example, a C procedure takes 2 arguments, one is buffer pointer the
 other one is buffer size pointer. When buffer size is -1 then it allocates 
 sufficient buffer and sets buffer size pointer the allocated size. In this
-case. In this case, if you are using 64 bit environment and buffer size
+case, if you are using 64 bit environment and buffer size
 pointer is 32 bit value's pointer returning value's upper 32 bit would be
 0xFFFFFFFF. If the optional argument is specified to 32 then the procedure
 only returns lower 32 bit value.
@@ -513,7 +513,7 @@ affected.
 
 _size_ must be a fixnum.
 
-Allocates a _size_ of byte memory and returns an pointer object.
+Allocates a _size_ of byte memory and returns a pointer object.
 
 If optional argument _fill_ is given, it must be a fixnum, then the
 procedure fill the given _fill_ into the allocated memory using
@@ -529,7 +529,7 @@ The allocated memory will be GCed.
 
 _size_ must be a fixnum.
 
-Allocates a _size_ of byte memory and returns an pointer object using 
+Allocates a _size_ of byte memory and returns a pointer object using 
 C's `malloc`.
 
 The allocated memory won't be GCed. So releasing the memory is users'
@@ -562,7 +562,7 @@ Returns #t when _obj_ is a pointer representing NULL otherwise #f.
 
 Creates a NULL pointer. This is for convenience.
 
-###### [!Function] `pointer-ref-c-`  _type_ _pointer_ _offset_
+###### [!Function] `pointer-ref-c-_type_` _pointer_ _offset_
 
 _offset_ must be a fixnum.
 
@@ -581,8 +581,7 @@ pointer
 
 character wide-character full-character
 ```
-NOTE: if the _type_ is `flonum` or `double`, then it returns
-Scheme flonum
+NOTE: if the _type_ is `float` or `double`, then it returns Scheme flonum
 
 NOTE: if the _type_ is `pointer`, then it returns Scheme FFI pointer.
 
@@ -590,24 +589,16 @@ NOTE: if the _type_ is `character`, `wide-character` or
 `full-character`, then it returns Scheme character.
 
 
-###### [!Function] `pointer-set-c-`  _type_ _!_ _pointer_ _offset_ _value_
+###### [!Function] `pointer-set-c-_type_!` _pointer_ _offset_ _value_
 
 _offset_ must be a fixnum.
 
 Sets _value_ to offset _offset_ of _pointer_. Supporting _type_s are
-the same as `pointer-ref-c-_type_`The type conversion is the same as
+the same as `pointer-ref-c-_type_`. The type conversion is the same as
 `c-function`'s _return-type_.
 
 NOTE: if the _type_ is `character` or `wide-character`, then the
 _value_ must be Scheme character.
-
-
-###### [!Function] `pointer-set-c-`  _type_ _!_ _pointer_ _offset_ _value_
-
-_offset_ must be a fixnum.
-
-Sets _value_ to offset _offset_ of _pointer_. Supporting _type_s
-are the same as `pointer-ref-c-_type_`The type conversion is the same as `c-funct
 
 There is no direct procedures to handle C arrays. Following is an example
 of how to handle array of pointers;
@@ -687,7 +678,7 @@ _name_ must be a symbol.
 If the second form is used, then `alignment` is an auxiliary syntax
 and _n_ must be an integer which must be either negative number or
 one of `1`, `2`, `4`, `8`, or `16`. This form
-specifies the alignemtn of the struct. If the _n_ is negative number,
+specifies the alignment of the struct. If the _n_ is negative number,
 then it uses platform default alignment, if it's one of the above number,
 then the alignment is according to the given number.
 
@@ -802,7 +793,7 @@ Allocates memory for _struct_ and returns a pointer.
 A convenient constructor of _struct-name_ c-struct.
 
 Keyword arguments represents the member name, if it's provided, then the value
-is populdated to the returning pointer.
+is populated to the returning pointer.
 
 ###### [!Function] `_struct-name_`  _-_ _member-name_ _-ref_ _struct-pointer_ _inner-member-names_ _..._
 ###### [!Function] `_struct-name_`  _-_ _member-name_ _-set!_ _struct-pointer_ _value_ _inner-member-names_ _..._
@@ -883,7 +874,7 @@ The third form's `s*` defines _new-sp_ as `char*`.
 
 The forth form defines _new_ as _original_.
 
-Following example describes how to will be expanded approximately.
+Following example describes how it will be expanded approximately.
 
 ```scheme
 (define-c-typedef char (* char_ptr) byte (s* string))
@@ -943,6 +934,6 @@ Register _proc_ as _pointer_'s finalizer and returns _pointer_.
 
 _pointer_ must be a pointer allocated with GCable memory.
 
-Remove finalizer form _pointer_ and returns _pointer_.
+Remove finalizer from _pointer_ and returns _pointer_.
 
 

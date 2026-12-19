@@ -19,12 +19,12 @@ Declare a library named _name_.
 
 _name_ uniquely identifies a library and is globally visible in the
 `import` clauses of all other libraries. It must have the following form:
-``(_identifier1 identifier2_ ... _version_)``
+`(_identifier1 identifier2_ ... _version_)`
 
 where _version_ is empty or has the following form:
-`(_sub-version_ ...)`An _export-clause_ names a set of imported and locally defined bindings to
-be exported. It must have following form:
-``(export _export-spec_ ...)``
+`(_sub-version_ ...)` An _export-clause_ names a set of imported and 
+locally defined bindings to be exported. It must have following form:
+`(export _export-spec_ ...)`
 
 _export-spec_ must have one of the following forms:
 
@@ -40,7 +40,7 @@ the external name.
 
 _import-clause_ specifies a set of bindings to be imported into the
 library. It must have the following form:
-``(import _import-spec_ ...)``
+`(import _import-spec_ ...)`
 
 Each _import-spec_ specifies a set of bindings to be imported into the
 library. An _import-spec_ must be one of the
@@ -82,7 +82,8 @@ Note: Sagittarius ignores _version_.
 
 A _reference_ whose first _identifier_ is
 `for, library, only, except, prefix` or `rename` is permitted only
-within a `library` _import-set_. The _import-set_`(library _reference_)` is otherwise equivalent to _reference_.
+within a `library` _import-set_. The _import-set_` (library _reference_)`
+is otherwise equivalent to _reference_.
 
 By default, all of an imported library's exported bindings are made visible
 within an importing library using the names given to the bindings by the
@@ -103,19 +104,19 @@ those bindings can be adjusted with the `only, except, prefix` and
   _import-set_, then adds the bindings back for the corresponding
   _identifier2 ..._ to form the final _import-set_. Each
   _identifier1_ should be the original _import-set_, each
-  _identifier2_ should not be int the intermediate _import-set_, and
+  _identifier2_ should not be in the intermediate _import-set_, and
   the _identifier2_'s must be distinct.
 
 Note: Sagittarius does not check importing or exporting non-existing or
 duplicated bindings. So the following code is actually valid.
 
-``````````scheme
+```scheme
 (library (foo)
   (export bar)
   (import (rename (rnrs) (define def) (not-exist define) (define def)))
  (def bar)
 )
-``````````
+```
 
 
 
@@ -124,10 +125,10 @@ duplicated bindings. So the following code is actually valid.
 
 ###### [!Library] `(rnrs (6))` 
 
-[R6RS] The library `(rnrs (6))` is required by R6RS. It just export
+[R6RS] The library `(rnrs (6))` is required by R6RS. It exports
 all symbols from the libraries which are listed below.
 
-Most of these libraries documentations are from R6RS specification.
+Most of the documents of the libraries are from R6RS specification.
 
 - [(rnrs base (6))](#rnrs.base.6)
 - [(rnrs unicode (6))](#rnrs.unicode.6)
