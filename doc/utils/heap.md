@@ -151,7 +151,7 @@ merge.
 Returns entry value associated with _key_ in _heap_. If there
 is no entry, then _fallback_ is returned.
 
-The running time of this procedures is O(n).
+The running time of this procedure is O(n).
 
 
 ###### [!Function] `heap-update!`  _heap_ _key_ _proc_ _default_

@@ -131,7 +131,7 @@ The name shift is take from Perl.
 Returns the whole content of _deque_ by a list, with emptying 
 _deque_. If _deque_ is empty, returns an empty list.
 
-The the returning list of `deque-pop-all!` is constructed from the end
+The returning list of `deque-pop-all!` is constructed from the end
 of _queue_ and `deque-shift-all!`'s one is constructed from the front
 of _queue_.
 

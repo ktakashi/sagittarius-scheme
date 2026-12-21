@@ -6,17 +6,18 @@
 **This library is deprecated, please consider to use
 [Cryptographic libraries](#lib.sagittarius.crypto) instead.**
 
-This documentation does not describe cryptography itself. For example, it does
-not describe what initial vector is and how long it must be. So users must know
-about cryptography's this library supports.
+This documentation does not describe cryptography itself. For example,
+it does not describe what initialization vector is and how long it
+must be. So users must know about cryptography's this library
+supports.
 
 This library uses `libtomcrypt`'s functionalities. The library is public
 domain. Thank you for the great library.
 
 Note: the `libtomcrypt` is a huge cryptographic library and I am not so 
-good with cryptographics, so the `(crypto)` library is not totally tested.
+good with cryptography, so the `(crypto)` library is not totally tested.
 Just the functionalities which I usually use are tested. If you find a bug or
-wrong documentation, pleas report it.
+wrong documentation, please report it.
 
 ###### [!Library] `(crypto)` **[@deprecated]**
 

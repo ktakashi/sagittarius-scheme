@@ -191,11 +191,11 @@ the executors:
 => ``(1 4 9 16 25 36 49 64 81 100)``
 
 The thread pool executor with `push-future-handler` waits until the
-previous taskes are finished. 
+previous tasks are finished. 
 
 #### [§4] Generic Executor APIs
 
-Executor provided by this library is an extensible. So the most commonly
+Executor provided by this library is extensible. So the most commonly
 used procedures are generic.
 
 ###### [!Record] `<executor>` 
@@ -213,7 +213,7 @@ Returns #t if given _obj_ is an executor, otherwise #f.
 
 Returns `state` field of the _executor_.
 
-The behaviour of the folowing procedures depend on its implementation.
+The behaviour of the following procedures depend on its implementation.
 
 ###### [!Function] `executor-available?`  _executor_
 
@@ -486,7 +486,7 @@ Returns number of threads on the given _thread-pool_.
 ###### [!Function] `thread-pool-push-task!` _thread-pool_ _thunk_
 
 Push the given _thunk_ to least used _thread-pool_'s thread.
-And returns the id of the pushed thread. This id can be used to retrive
+And returns the id of the pushed thread. This id can be used to retrieve
 the actual thread calling `thread-pool-thread` procedure.
 
 

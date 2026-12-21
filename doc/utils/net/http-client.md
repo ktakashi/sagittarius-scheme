@@ -18,7 +18,7 @@ The following example shows how to use in a nutshell.
 
 ###### [!Function] `http:client?`  _o_
 
-Returns `#t` if the given _o_ is a HTTP client, otherwise `#f`.
+Returns `#t` if the given _o_ is an HTTP client, otherwise `#f`.
 
 ###### [!Function] `http:client-send` (_client_ `http:client?`) (_request_ `http:request?`)
 
@@ -41,24 +41,32 @@ even if the optional argument is true value.
 
 ###### [!Macro] `http:client-builder`  _field_ _..._
 
-A constructor macro to build a HTTP client.
+A constructor macro to build an HTTP client.
 
 The _field_s must be one or more of the following:
 
 `follow-redirects`
-: Specifies redirection strategy, the value must be a valid value of `http:redirect`.
+: Specifies redirection strategy, the value must be a valid value of
+  `http:redirect`.
 
 `cookie-handler`
-: Specifies a cookie handler. Currently, `http:make-default-cookie-handler` is the only option.
+: Specifies a cookie handler. Currently,
+  `http:make-default-cookie-handler` is the only option.
 
 `connection-manager`
-: Specifies a connection manager. See Connection Manager section for more detail.
+: Specifies a connection manager. See Connection Manager section for
+  more detail.
 
 `version`
-: Specifies a HTTP version. The value must be a valid value of `http:version`. The client handles both HTTP/1.1 and HTTP/2 by default.
+: Specifies an HTTP version. The value must be a valid value of
+  `http:version`. The client handles both HTTP/1.1 and HTTP/2 by
+  default.
 
 `executor`
-: Specifies an executor. The the default executor has 5 threads, but it'd be shared by all the client created without this field, so if you want to use the client in a intense situation, it's a good idea to specify own executor.
+: Specifies an executor. The default executor has 5 threads, but it'd
+  be shared by all the client created without this field, so if you
+  want to use the client in an intense situation, it's a good idea to
+  specify own executor.
 
 
 
@@ -69,7 +77,7 @@ version.
 
 The value must be either `http/1.1` or `http/2`. If the later one
 is specified, it first tries to connect with HTTP/2, and falls back to
-HTTP/1.1 if HTTP/2 is not avaiable.
+HTTP/1.1 if HTTP/2 is not available.
 
 HTTP/2 works only on TLS environment, as the client uses ALPN to detect the
 version.
@@ -103,9 +111,9 @@ Returns #t if the given _o_ is an HTTP request object, otherwise #f.
 
 ###### [!Macro] `http:request-builder`  _field*_ _..._
 
-Builds a HTTP request object.
+Builds an HTTP request object.
 
-The `field` must be one or more the followings.
+The `field` must be one or more followings.
 
 `uri`
 : The URI of the request, it has to be an URI object of `(net uri)` or valid URI string. This field is mandatory.
@@ -120,7 +128,7 @@ The `field` must be one or more the followings.
 : Content of the request. The value must be either a bytevector ot binary input port.
 
 `headers`
-: A list of headers or a HTTP header object. If it's a list of header, then the element must contain a pair of name and values.
+: A list of headers or an HTTP header object. If it's a list of header, then the element must contain a pair of name and values.
 
 `cookies`
 : A list of cookies. The elements must be cookie object of `(rfc cookie)`
@@ -132,26 +140,26 @@ The `field` must be one or more the followings.
 
 ###### [!Function] `http:headers?`  _o_
 
-Returns #t if the given _o_ is a HTTP headers object, otherwise #f.
+Returns #t if the given _o_ is an HTTP headers object, otherwise #f.
 
 ###### [!Function] `http:make-headers` 
 
-Make a HTTP headers object.
+Make an HTTP headers object.
 
-A HTTP headers object can contain multiple values on one headers.
+A HTTP headers object can contain multiple values on one header.
 
 
 ###### [!Function] `http:headers-ref*`  _headers_ _name_
 
 Retrieve a list of value of the header _name_ from _headers_.
 
-If the _name_ doesn't exists, then it returns `()`.
+If the _name_ doesn't exist, then it returns `()`.
 
 ###### [!Function] `http:headers-ref`  _headers_ _name_
 
 Retrieve the first value of the header _name_ from _headers_.
 
-If the _name_ doesn't exists, then it returns `#f`.
+If the _name_ doesn't exist, then it returns `#f`.
 
 ###### [!Function] `http:headers-set!`  _headers_ _name_ _value_
 
@@ -215,7 +223,7 @@ Provides bearer auth value provider of the given _token_.
 
 ### [§3] Connection Manager
 
-A connection manager manages the connections of a HTTP client. By default,
+A connection manager manages the connections of an HTTP client. By default,
 we support these three types of connection managers; ephemeral, pooling, and
 logging.
 
@@ -226,7 +234,7 @@ scripts.
 The pooling connection manager pools the created connection and try to
 reuse if possible.
 
-Below example shows how to create a HTTP client with pooling connection
+Below example shows how to create an HTTP client with pooling connection
 manager.
 
 ```scheme
