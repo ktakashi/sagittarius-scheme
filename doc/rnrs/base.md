@@ -617,7 +617,7 @@ The `nan?` tests whether it is a NaN.
 ###### [!Function] `-`  _z_ _..._
 ###### [!Function] `-`  _z1_ _z2_ _..._
 
-[R6RS] With two or more arguments, this procedures returns the difference
+[R6RS] With two or more arguments, these procedures return the difference
 of its arguments, associating to the left. With one argument, however, it returns
 the additive inverse of its argument.
 

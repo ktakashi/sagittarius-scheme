@@ -33,7 +33,7 @@ __bodied-methods__
   - PATCH
   - DELETE
 
-If these names are used in the procedure names, then lower cased
+If these names are used in the procedure names, then lower-case
 names are used. e.g. `http-{nobody-methods}` will be `http-get` and others.
 
 ### [§3] HTTP request procedures
@@ -45,14 +45,14 @@ names are used. e.g. `http-{nobody-methods}` will be `http-get` and others.
 ###### [!Function] `http-{bodied-methods}` _uri_ _body_ _callback_
 
 _request-context_ must be a HTTP request context.  
-_uri_ must be a string representation of HTTP URI.--
+_uri_ must be a string representation of HTTP URI.  
 _callback_ must be a procedure which accepts one argument of HTTP response.  
 _body_ must be a bytevector, HTTP request payload or `#f`.
 
 Synchronous HTTP request procedure. _callback_ is called when the response
 is received.
 
-These procedure blocks the process.
+These procedures block the process.
 
 If the _body_ is a bytevector, then it is sent with content type of
 `application/octet-stream`.
@@ -72,13 +72,12 @@ future object.
 ###### [!Function] `async-http-{bodied-methods}/client` _http-client_ _uri_ _body_
 ###### [!Function] `async-http-{bodied-methods}/client` _http-client_ _uri_ _body_ _callback_
 
-The same as asynchronous version of HTTP request procedures, this procedures
+The same as asynchronous version of HTTP request procedures, these procedures
 accept HTTP client instead of using default one provided by this library.
 
 ###### [!Function] `async-http-request` _request-context_
 ###### [!Function] `async-http-request/client` _http-client_ _request-context_
 
-Underlying HTTP requesting procedure of all the above per method procedure.
 These procedures can be used not to write manual dispatch by the HTTP method.
 
 The `async-http-request` uses default HTTP client as underlying HTTP client,
@@ -97,11 +96,11 @@ The default HTTP client is configured as below specification:
 
 #### [§3] HTTP request context
 
-A HTTP request context is a sub record of `<http:request>` defined in 
+An HTTP request context is a sub record of `<http:request>` defined in 
 `(net http-client)`. It has extra fields `payload` and `callback`.
 
-`payload` fields provides a convenient access to the `content-type` and
-`body` fields of the `<http:request>`.
+`payload` field provides a convenient access to the `content-type` and
+`body` field of the `<http:request>`.
 
 `callback` fields provides a callback for the response. 
 

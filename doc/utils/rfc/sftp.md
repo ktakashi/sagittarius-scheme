@@ -186,7 +186,7 @@ _conn_ must be a SFTP connection.
 _path_ must be a string.
 
 Removes the given _path_ directory. It is an error if the 
-directory doesn't exists, user doesn't have proper permission to create or
+directory doesn't exist, user doesn't have proper permission to remove or
 the directory isn't empty.
 
 The result value is raw SFTP status object.

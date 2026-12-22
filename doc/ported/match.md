@@ -202,7 +202,7 @@ used.
 ###### [!Macro] `match`  _expr_ _(pattern_ _(=>_ _failure)_ _._ _body)_ _..._
 
 turn, according to the pattern rules described in the previous
-section, until the the first _pattern_ matches.  When a match is
+section, until the first _pattern_ matches.  When a match is
 found, the corresponding _body_s are evaluated in order,
 and the result of the last expression is returned as the result
 of the entire `match`.  If a _failure_ is provided,

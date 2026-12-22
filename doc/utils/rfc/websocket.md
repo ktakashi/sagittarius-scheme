@@ -124,7 +124,7 @@ CAUTION: this procedure depends on the endpoint's behaviour.
 #### [§4] Event handling
 
 The user level APIs are event driven like JavaScript's WebSocket API.
-Whenever an event is occured, then the configured event handler is
+Whenever an event occurs, then the configured event handler is
 invoked.
 
 There are 2 types of error handler invocations. One is calling active

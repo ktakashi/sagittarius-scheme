@@ -178,7 +178,7 @@ arguments _get_ and _put_.
 
 _get_ is the same as the one from encoder.
 
-_put_ must be a procedure takes 1 arguments which is a fixnm of
+_put_ must be a procedure takes 1 argument which is a fixnum of
 range 0 to 255. The value is always a decoded byte.
 
 The keyword argument _decode-table_ specifies the decoding rule.

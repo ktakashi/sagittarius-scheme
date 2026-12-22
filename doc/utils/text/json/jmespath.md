@@ -79,7 +79,7 @@ The `&jmespath:parse` is a sub condition of `&jmespath`.
 
 Returns `expression` field of the given _jmespath-error_.
 
-The the given _jmespath-error_ must be a sub condition of
+The given _jmespath-error_ must be a sub condition of
 `&jmespath:expression`.
 
 
@@ -87,7 +87,7 @@ The the given _jmespath-error_ must be a sub condition of
 
 Returns `arguments` field of the given _jmespath-error_.
 
-The the given _jmespath-error_ must be a sub condition of
+The given _jmespath-error_ must be a sub condition of
 `&jmespath:expression`.
 
 
