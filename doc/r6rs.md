@@ -22,8 +22,10 @@ _name_ uniquely identifies a library and is globally visible in the
 `(_identifier1 identifier2_ ... _version_)`
 
 where _version_ is empty or has the following form:
-`(_sub-version_ ...)` An _export-clause_ names a set of imported and 
-locally defined bindings to be exported. It must have following form:
+`(_sub-version_ ...)`
+
+An _export-clause_ names a set of imported and locally defined bindings
+to be exported. It must have the following form:
 `(export _export-spec_ ...)`
 
 _export-spec_ must have one of the following forms:

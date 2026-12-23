@@ -50,8 +50,10 @@ _callback_ must be a procedure accepting one argument,
 an HTTP response.
 _body_ must be a bytevector, HTTP request payload, or `#f`.
 
+The _callback_ is called with the HTTP response when it is received.
+
 These procedures perform synchronous HTTP requests and block
-the calling thread until completion.
+the calling thread until the request completes.
 
 If the _body_ is a bytevector, then it is sent with content type of
 `application/octet-stream`.
@@ -77,9 +79,9 @@ accept HTTP client instead of using default one provided by this library.
 ###### [!Function] `async-http-request` _request-context_
 ###### [!Function] `async-http-request/client` _http-client_ _request-context_
 
-These procedures automatically dispatch the request based on its
-HTTP method, so users do not need to implement the dispatch logic
-themselves.
+These procedures send the HTTP request represented by _request-context_
+through the specified HTTP client. The HTTP method is taken from the
+request context.
 
 The `async-http-request` uses default HTTP client as underlying HTTP client,
 described below section.

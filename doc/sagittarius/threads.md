@@ -3,11 +3,9 @@
 
 ###### [!Library] `(sagittarius threads)` 
 
-The library provides thread related procedures. The procedures
-provided this library are based on [SRFI-18 Multithreading
-support](http://srfi.schemers.org/srfi-18/srfi-18.html) and
-Sagittarius specific procedures.
-
+This library provides thread-related procedures based on
+[SRFI-18 Multithreading support](http://srfi.schemers.org/srfi-18/srfi-18.html),
+along with Sagittarius-specific procedures.
 
 ### [§3] Thread APIs
 

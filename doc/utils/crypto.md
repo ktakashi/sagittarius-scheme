@@ -6,10 +6,10 @@
 **This library is deprecated, please consider to use
 [Cryptographic libraries](#lib.sagittarius.crypto) instead.**
 
-This documentation does not describe cryptography itself. For example,
-it does not describe what initialization vector is and how long it
-must be. So users must know about cryptographic operations this library
-supports.
+This documentation does not explain cryptographic concepts, such as
+what an initialization vector is or how long it should be. Users are
+expected to be familiar with the cryptographic operations supported
+by this library.
 
 This library uses `libtomcrypt`'s functionalities. The library is public
 domain. Thank you for the great library.

@@ -38,8 +38,10 @@ This is a system, platform dependent, PRNG. For example, this PRNG reads
 from file descriptor of `/dev/urandom` on Linux or other POSIX environment
 if the device exists.
 
-This PRNG is slow as it requires I/O. Also can't be pseudo random generator
-described below.
+Because it obtains random data through I/O, it may be slower than
+the other PRNGs. The system PRNG descriptor can also be passed to
+`pseudo-random-generator` to create a pseudo-random generator, as
+described in the next section.
 
 ### [§4] Random generator
 
@@ -85,15 +87,15 @@ given _random-generator_.
 
 ###### [!Function] `random-generator-read-random-bytes!` (_random-generator_ `random-generator?`) (_out_ `bytevector?`) :optional _start_ _length_
 
-Reads random data from _random-generator_, and fill them into _out_.  
+Reads random data from _random-generator_, and writes it to _out_.  
 If optional arguments _start_ and _length_ are specified, then it specifies
 the range of the output bytevector.
 
 ###### [!Function] `random-generator-randomize!` (_random-generator_ `random-generator?`) (_seed_ `bytevector?`) :optional _start_ _length_
 
-Add entropy _seed_ to the given _random-generator_.  
-If optional arguments _starts_ and _length_ are specified, then it specifies
-the range of the _seed_ bytevector.
+Adds entropy from _seed_ to the given _random-generator_.
+If _start_ and _length_ are supplied, they specify the range of
+_seed_ to use.
 
 ###### [!Function] `random-generator-random-integer` (_random-generator_ `random-generator?`) _bound_
 
@@ -102,12 +104,12 @@ Returns a random integer of range 0 <= n <= _bound_.
 ###### [!Function] `pseudo-random-generator` _descriptor_ _opts_ _..._
 ###### [!Function] `secure-random-generator` _descriptor_ _opts_ _..._
 
-Creates a pseudo or secure random generator, respectively.  
-If the given _descriptor_ is PRNG descriptor, then these procedures
-create builtin random generator ignoring the given _opts_.  
-If the given _descriptor_ is not PRNG descriptor, then these procedures
-call `make-custom-random-generator` method passing _descriptor_ and
-_opts_.
+These procedures create a pseudo-random generator and a secure random
+generator, respectively.
+
+If _descriptor_ is a PRNG descriptor, they create a built-in random
+generator and ignore _opts_. Otherwise, they call
+`make-custom-random-generator` with _descriptor_ and _opts_.
 
 If `secure-random-generator` is used, then `make-custom-random-generator`
 receives `:secure-random` keyword argument with value of `#t`, so that

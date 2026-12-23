@@ -3,8 +3,6 @@
 
 ###### [!Library] `(net http-client)` 
 
-Providing, probably, modern HTTP client.
-
 The `(net http-client)` library provides a modern HTTP client
 supporting connection pooling, client certificates, redirects,
 and cookies. It also provides asynchronous requests using
@@ -113,11 +111,11 @@ Returns #t if the given _o_ is an HTTP request object, otherwise #f.
 
 Builds an HTTP request object.
 
-The `field` must be one or more of the followings.
+The builder accepts one or more of the following fields:
 
 `uri`
-: The URI of the request, it has to be a URI object of `(net uri)` or
-  valid URI string. This field is mandatory.
+: The URI of the request. It must be a URI object from `(net uri)` or
+  a valid URI string. This field is mandatory.
 
 `method`
 : A valid HTTP method. Default value is `GET`.
@@ -127,12 +125,11 @@ The `field` must be one or more of the followings.
   have body. Default value `"application/octet-stream"`.
 
 `body`
-: Content of the request. The value must be either a bytevector of
-  binary input port.
+: The request body. It must be a bytevector or a binary input port.
 
 `headers`
-: A list of headers or an HTTP header object. If it's a list of
-  header, then the element must contain a pair of name and values.
+: A list of header entries or an HTTP headers object. Each entry in
+  the list must be a pair containing a header name and its value.
 
 `cookies`
 : A list of cookies. The elements must be cookie object of `(rfc cookie)`
@@ -148,14 +145,13 @@ Returns #t if the given _o_ is an HTTP headers object, otherwise #f.
 
 ###### [!Function] `http:make-headers` 
 
-Make an HTTP headers object.
+Creates an HTTP headers object.
 
-An HTTP headers object can contain multiple values on one header.
-
+An HTTP headers object can contain multiple values for a single header.
 
 ###### [!Function] `http:headers-ref*`  _headers_ _name_
 
-Retrieve a list of value of the header _name_ from _headers_.
+Retrieves the values associated with the header _name_ from _headers_.
 
 If the _name_ doesn't exist, then it returns `()`.
 

@@ -781,8 +781,7 @@ International Atomic Time (TAI) scale.
 
 [R7RS] This library exports procedures for writing Scheme objects.
 
-These procedures are the same as R6RS
-`display`
+The following procedure is the same as in R6RS: `display`
 
 ###### [!Function] `write`  _obj_ _:optional_ _(output-port_ _(current-output-port))_
 
