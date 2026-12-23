@@ -5,10 +5,10 @@
 
 Providing, probably, modern HTTP client.
 
-The `(net http-client)` provides a modern HTTP client, which handles
-connection pooling, client certificate, redirect and cookie. The client
-also provides asynchronous calling atop future object of
-`(util concurrent)`.
+The `(net http-client)` library provides a modern HTTP client
+supporting connection pooling, client certificates, redirects,
+and cookies. It also provides asynchronous requests using
+the future abstraction from `(util concurrent)`.
 
 The following example shows how to use in a nutshell.
 
@@ -113,22 +113,26 @@ Returns #t if the given _o_ is an HTTP request object, otherwise #f.
 
 Builds an HTTP request object.
 
-The `field` must be one or more followings.
+The `field` must be one or more of the followings.
 
 `uri`
-: The URI of the request, it has to be an URI object of `(net uri)` or valid URI string. This field is mandatory.
+: The URI of the request, it has to be a URI object of `(net uri)` or
+  valid URI string. This field is mandatory.
 
 `method`
 : A valid HTTP method. Default value is `GET`.
 
 `content-type`
-: A content type header, this is used when the method is allowed to have body. Default value `"application/octet-stream"`.
+: A content type header, this is used when the method is allowed to
+  have body. Default value `"application/octet-stream"`.
 
 `body`
-: Content of the request. The value must be either a bytevector ot binary input port.
+: Content of the request. The value must be either a bytevector of
+  binary input port.
 
 `headers`
-: A list of headers or an HTTP header object. If it's a list of header, then the element must contain a pair of name and values.
+: A list of headers or an HTTP header object. If it's a list of
+  header, then the element must contain a pair of name and values.
 
 `cookies`
 : A list of cookies. The elements must be cookie object of `(rfc cookie)`
@@ -146,7 +150,7 @@ Returns #t if the given _o_ is an HTTP headers object, otherwise #f.
 
 Make an HTTP headers object.
 
-A HTTP headers object can contain multiple values on one header.
+An HTTP headers object can contain multiple values on one header.
 
 
 ###### [!Function] `http:headers-ref*`  _headers_ _name_

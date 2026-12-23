@@ -213,7 +213,7 @@ Returns #t if given _obj_ is an executor, otherwise #f.
 
 Returns `state` field of the _executor_.
 
-The behaviour of the following procedures depend on its implementation.
+The behaviour of the following procedures depends on its implementation.
 
 ###### [!Function] `executor-available?`  _executor_
 

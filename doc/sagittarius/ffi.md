@@ -378,11 +378,13 @@ is required, then use `void*` and bytevector.
 _proc_ must be a procedure takes the same number of arguments as
 _argument-types_ list.
 
-Created callbacks are stored internal static storage to avoid to get GCed.
-This is because C functions which accept callback may hold the given callback
-in their storage which could be outside of Sagittarius GC root. So it is
-users' responsibility to release created callback to avoid memory leak. To
-release callbacks, you need to use `free-c-callback`.
+Created callbacks are stored in internal static storage to prevent
+them from being garbage-collected. C functions may retain the
+provided callbacks in their own storage, which may be outside
+Sagittarius' GC roots.
+
+Therefore, users are responsible for releasing created callbacks
+to avoid memory leaks. Use `free-c-callback` to release them.
 
 
 ###### [!Macro] `make-c-callback`  _return-type_ _argument-types_ _proc_
@@ -566,8 +568,8 @@ Creates a NULL pointer. This is for convenience.
 
 _offset_ must be a fixnum.
 
-Returns an integer value of offset _offset_ of _pointer_ depending
-on the _type_.
+Returns the value stored at offset _offset_ of _pointer_,
+converted according to _type_.
 
 Following _type_ are supported;
 ```

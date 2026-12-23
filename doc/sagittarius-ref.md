@@ -10,7 +10,7 @@ This is for version @@(sagittarius-version)@@.
 =============
 
 This is a users' guide and reference manual of Sagittarius Scheme system. Here
-I tried to describe the points which are not compliant to R6RS.
+I tried to describe the points which are not compliant with R6RS.
 
 The target readers are those who already know Scheme and want to write useful
 programs in Sagittarius.

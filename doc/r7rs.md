@@ -1,9 +1,9 @@
 [§1] R7RS Support
 =============
 
-Sagittarius supports the latest Scheme standard R7RS. Even though the R7RS
-has incompatible with R6RS, however users can use both R6RS and R7RS libraries
-seamlessly.
+Sagittarius supports the latest Scheme standard R7RS. Although R7RS is
+incompatible with R6RS, Sagittarius allows users to use libraries from
+both standards seamlessly.
 
 [§2] R7RS library system
 -------------
@@ -32,14 +32,16 @@ accepted.
 
 `begin` starts the library contents. However it can appear more than once.
 
-`include` and `include-ci` includes the files which are specified
-_filenames_. _filenames_ must be string. This resolves file path from
-current loading file. If the library file is /usr/local/lib/lib1.scm, then
-search path will be /usr/local/lib. It can also take absolute path.
-`include-ci` reads the file case insensitive.
+`include` and `include-ci` include the files specified by
+_filenames_. Each filename must be a string. File paths are resolved
+relative to the currently loaded file. If the library file is
+/usr/local/lib/lib1.scm, the search path will be /usr/local/lib.
+Absolute paths are also accepted.
 
-`cond-exnpand` is the same as builtin syntax `cond-expand`. For more
-detail, see [Builtin Syntax](#lib.sagittarius.builtin.syntax).
+`include-ci` reads the included files case-insensitively.
+
+`cond-expand` is the same as the built-in syntax `cond-expand`.
+For more details, see [Builtin Syntax](#lib.sagittarius.builtin.syntax).
 
 
 [§2] R7RS libraries
@@ -625,13 +627,12 @@ cddddr cdddr
 ```
 
 
-
 ### [§3] Eval library
 
 ###### [!Library] `(scheme eval)` 
 
-[R7RS] This library exports exports procedures for evaluating
-Scheme data as programs.
+[R7RS] This library exports procedures for evaluating Scheme data as
+programs.
 
 These procedures are the same as R6RS;
 
@@ -747,8 +748,7 @@ Renaming export of `read/ss`.
 
 ###### [!Library] `(scheme repl)` 
 
-[R7RS] This library library exports the
-`interaction-environment` procedure.
+[R7RS] This library exports the `interaction-environment` procedure.
 
 ###### [!Function] `interaction-environment` 
 

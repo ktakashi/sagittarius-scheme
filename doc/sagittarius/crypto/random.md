@@ -38,7 +38,7 @@ This is a system, platform dependent, PRNG. For example, this PRNG reads
 from file descriptor of `/dev/urandom` on Linux or other POSIX environment
 if the device exists.
 
-The PRNG is slow as it requires I/O. Also can't be pseudo random generator
+This PRNG is slow as it requires I/O. Also can't be pseudo random generator
 described below.
 
 ### [§4] Random generator
@@ -103,9 +103,9 @@ Returns a random integer of range 0 <= n <= _bound_.
 ###### [!Function] `secure-random-generator` _descriptor_ _opts_ _..._
 
 Creates a pseudo or secure random generator, respectively.  
-If the given _descriptor_ is PRNG descriptor, then these procedure
-creates builtin random generator ignoring the given _opts_.  
-If the given _descriptor_ is not PRNG descriptor, then these procedure
+If the given _descriptor_ is PRNG descriptor, then these procedures
+create builtin random generator ignoring the given _opts_.  
+If the given _descriptor_ is not PRNG descriptor, then these procedures
 call `make-custom-random-generator` method passing _descriptor_ and
 _opts_.
 

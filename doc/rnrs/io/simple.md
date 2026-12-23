@@ -33,7 +33,7 @@ NOTE: _opt_ will be passed to `open-input-file` or
 [R6RS+] _Thunk_ must be a procedure and must accept zero arguments.
 
 The file is opened for input or output using empty file options, and
-_thunk_ is called with no arguments. These procedure replace current
+_thunk_ is called with no arguments. These procedures replace current
 input/output port during _thunk_ is being called. When _thunk_
 returns, the port is closed automatically. The values returned by
 thunk are returned.

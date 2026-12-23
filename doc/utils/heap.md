@@ -162,7 +162,7 @@ Updates the entry value associated to _key_ with the returned value of
 _proc_. If the entry doesn't exist then _default_ will be passed to
 the _proc_.
 
-The running time of this procedures is O(n).
+The running time of this procedure is O(n).
 
 
 ###### [!Function] `heap-search`  _heap_ _key_ _:optional_ _finish_

@@ -617,9 +617,9 @@ The `nan?` tests whether it is a NaN.
 ###### [!Function] `-`  _z_ _..._
 ###### [!Function] `-`  _z1_ _z2_ _..._
 
-[R6RS] With two or more arguments, these procedures return the difference
-of its arguments, associating to the left. With one argument, however, it returns
-the additive inverse of its argument.
+[R6RS] With two or more arguments, these procedures return the
+difference of their arguments, associating to the left. With one
+argument, however, it returns the additive inverse of its argument.
 
 If this procedure is applied to mixed non-rational real and non-real complex
 arguments, it returns an unspecified number object.

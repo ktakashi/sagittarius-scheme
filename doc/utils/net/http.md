@@ -44,15 +44,14 @@ names are used. e.g. `http-{nobody-methods}` will be `http-get` and others.
 ###### [!Function] `http-{bodied-methods}` _uri_ _body_
 ###### [!Function] `http-{bodied-methods}` _uri_ _body_ _callback_
 
-_request-context_ must be a HTTP request context.  
-_uri_ must be a string representation of HTTP URI.  
-_callback_ must be a procedure which accepts one argument of HTTP response.  
-_body_ must be a bytevector, HTTP request payload or `#f`.
+_request-context_ must be an HTTP request context.
+_uri_ must be a string representation of an HTTP URI.
+_callback_ must be a procedure accepting one argument,
+an HTTP response.
+_body_ must be a bytevector, HTTP request payload, or `#f`.
 
-Synchronous HTTP request procedure. _callback_ is called when the response
-is received.
-
-These procedures block the process.
+These procedures perform synchronous HTTP requests and block
+the calling thread until completion.
 
 If the _body_ is a bytevector, then it is sent with content type of
 `application/octet-stream`.
@@ -78,7 +77,9 @@ accept HTTP client instead of using default one provided by this library.
 ###### [!Function] `async-http-request` _request-context_
 ###### [!Function] `async-http-request/client` _http-client_ _request-context_
 
-These procedures can be used not to write manual dispatch by the HTTP method.
+These procedures automatically dispatch the request based on its
+HTTP method, so users do not need to implement the dispatch logic
+themselves.
 
 The `async-http-request` uses default HTTP client as underlying HTTP client,
 described below section.
@@ -99,19 +100,18 @@ The default HTTP client is configured as below specification:
 An HTTP request context is a sub record of `<http:request>` defined in 
 `(net http-client)`. It has extra fields `payload` and `callback`.
 
-`payload` field provides a convenient access to the `content-type` and
-`body` field of the `<http:request>`.
+The `payload` field provides convenient access to the
+`content-type` and `body` fields of `<http:request>`.
 
-`callback` fields provides a callback for the response. 
-
+The `callback` field provides a callback for the response.
 
 ###### [!Function] `http-request-context?` _obj_
 
-Returns `#t` if the given _obj_ is a HTTP request context, otherwise `#f`.
+Returns `#t` if the given _obj_ is an HTTP request context, otherwise `#f`.
 
 ###### [!Macro] `http-request-context-builder` _field*_ _..._
 
-Builds a HTTP request context. For the detail of _field_, 
+Builds an HTTP request context. For the detail of _field_, 
 see [`(net http-client)`](#net.http-client).
 
 

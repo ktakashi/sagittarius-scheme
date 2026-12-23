@@ -8,7 +8,7 @@
 
 This documentation does not describe cryptography itself. For example,
 it does not describe what initialization vector is and how long it
-must be. So users must know about cryptography's this library
+must be. So users must know about cryptographic operations this library
 supports.
 
 This library uses `libtomcrypt`'s functionalities. The library is public

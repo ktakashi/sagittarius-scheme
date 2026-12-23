@@ -54,13 +54,14 @@ Slot specifiers:
   will be evaluated at initialization time.
 
 `:reader`
-: This keyword creates a procedure takes 1 argument an instance of the class
-  to access the slot, so users can read the slot without using `slot-ref`    procedure.
+: This keyword creates a procedure takes 1 argument an instance of the
+  class to access the slot, so users can read the slot without using
+  `slot-ref` procedure.
 
 `:writer`
-: This keyword creates a procedure takes 2 argument an instance of the class
-  and object to set the slot value with given object, so users can set the
-  slot without using `slot-set!` procedure.
+: This keyword creates a procedure takes 2 argument an instance of the
+  class and object to set the slot value with given object, so users
+  can set the slot without using `slot-set!` procedure.
 
 _options_ can specify the metaclass of this class with keyword 
 `:metaclass`. 
