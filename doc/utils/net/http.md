@@ -55,7 +55,7 @@ The _callback_ is called with the HTTP response when it is received.
 These procedures perform synchronous HTTP requests and block
 the calling thread until the request completes.
 
-If the _body_ is a bytevector, then it is sent with content type of
+If the _body_ is a bytevector, it is sent with the content type
 `application/octet-stream`.
 
 ###### [!Function] `async-http-{nobody-methods}` _request-context_

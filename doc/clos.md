@@ -50,8 +50,8 @@ Slot specifiers:
 : This keyword specifies an initial value of target slot.
 
 `:init-form`
-: Similar with `:init-keyword` but this keyword takes expression which
-  will be evaluated at initialization time.
+: Similar with `:init-keyword`, but this keyword takes an expression
+  what is evaluated at initialization time.
 
 `:reader`
 : Defines a procedure that takes one argument, an instance of the
@@ -63,8 +63,8 @@ Slot specifiers:
   class and the value to assign to the slot. This allows users to
   set the slot without calling `slot-set!` directly.
 
-_options_ can specify the metaclass of this class with keyword 
-`:metaclass`. 
+_options_ may specify the metaclass of this class using the
+`:metaclass` keyword.
 
 NOTE: Current implementation does not support `:allocation` keyword
 by default. If you need it, see 

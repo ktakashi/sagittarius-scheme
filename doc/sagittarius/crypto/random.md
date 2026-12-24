@@ -88,8 +88,8 @@ given _random-generator_.
 ###### [!Function] `random-generator-read-random-bytes!` (_random-generator_ `random-generator?`) (_out_ `bytevector?`) :optional _start_ _length_
 
 Reads random data from _random-generator_, and writes it to _out_.  
-If optional arguments _start_ and _length_ are specified, then it specifies
-the range of the output bytevector.
+If optional arguments _start_ and _length_ are specified, then they specify
+the range of the output bytevector to fill.
 
 ###### [!Function] `random-generator-randomize!` (_random-generator_ `random-generator?`) (_seed_ `bytevector?`) :optional _start_ _length_
 
@@ -127,6 +127,12 @@ if it's supported.
 By default this method does nothing and returns `#f`, means not supported.
 
 ### [§4] Custom random generator
+
+A random generator has a hierarchical class structure. If you only use
+the provided PRNGs, you do not need to be concerned with this structure.
+However, if you want to implement a custom algorithm that is not
+supported by the library, you may need to extend it. The following
+section describes how to create a custom random generator.
 
 ###### [!Class] `<custom-random-generator>`
 ###### [!Generic] `make-custom-random-generator`

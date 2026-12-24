@@ -787,8 +787,7 @@ The following procedure is the same as in R6RS: `display`
 
 Writes a representation of _obj_ to _output-port_.
 
-If the _obj_ contains cyclic, the procedure writes with datum label.
-
+If _obj_ contains cycles, the procedure writes it using datum labels.
 
 ###### [!Function] `write-shared`  _obj_ _:optional_ _(output-port_ _(current-output-port))_
 ###### [!Function] `write-simple`  _obj_ _:optional_ _(output-port_ _(current-output-port))_

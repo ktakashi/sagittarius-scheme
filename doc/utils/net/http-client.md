@@ -121,8 +121,9 @@ The builder accepts one or more of the following fields:
 : A valid HTTP method. Default value is `GET`.
 
 `content-type`
-: A content type header, this is used when the method is allowed to
-  have body. Default value `"application/octet-stream"`.
+: Specifies the content type of the request body. It is used when
+  the HTTP method allows a request body. The default value is
+  `"application/octet-stream"`.
 
 `body`
 : The request body. It must be a bytevector or a binary input port.
@@ -132,7 +133,8 @@ The builder accepts one or more of the following fields:
   the list must be a pair containing a header name and its value.
 
 `cookies`
-: A list of cookies. The elements must be cookie object of `(rfc cookie)`
+: A list of cookies. Each element must be a cookie object from
+  `(rfc cookie)`.
 
 `auth`
 : An authentication provider. Must be a thunk providing the `Authorization` 
@@ -157,19 +159,18 @@ If the _name_ doesn't exist, then it returns `()`.
 
 ###### [!Function] `http:headers-ref`  _headers_ _name_
 
-Retrieve the first value of the header _name_ from _headers_.
+Retrieves the first value associated with header _name_ in _headers_.
 
 If the _name_ doesn't exist, then it returns `#f`.
 
 ###### [!Function] `http:headers-set!`  _headers_ _name_ _value_
 
-Sets the single value of _value_ into the _headers_ with
-header name of _name_.
+Sets _value_ as the value of the header named _name_ in _headers_.
 
 ###### [!Function] `http:headers-add!`  _headers_ _name_ _value_
 
-Adds the _value_ in the _headers_ to the header value
-list of _name_.
+Adds _value_ to the list of values for the header named _name_ in
+_headers_.
 
 If the _name_ doesn't exist, then it works the same as
 `http:headers-set!`.

@@ -16,12 +16,13 @@ You can see it on R6RS.
 
 [R6RS+] _Proc_ should accept one argument.
 
-These procedures open the file named by _filename_ for input or for output, 
-with no specified file options, and call _proc_ with the obtained port as
-an argument. If _proc_ returns, the port is closed automatically and the
-values returned by _proc_ are returned. If _proc_ does not return, the
-port is not closed automatically, unless it is possible to prove that the port
-will never again be used for an I/O operation.
+These procedures open the file named by _filename_ for input or
+output, using any file options supplied in _opt_, and call _proc_ with
+the obtained port as an argument. If _proc_ returns, the port is
+closed automatically and the values returned by _proc_ are
+returned. If _proc_ does not return, the port is not closed
+automatically, unless it is possible to prove that the port will never
+again be used for an I/O operation.
 
 NOTE: _opt_ will be passed to `open-input-file` or
 `open-output-file`.
@@ -32,10 +33,11 @@ NOTE: _opt_ will be passed to `open-input-file` or
 
 [R6RS+] _Thunk_ must be a procedure and must accept zero arguments.
 
-The file is opened for input or output using empty file options.
-While _thunk_ runs, the file's input or output port becomes the
-current port, respectively. When _thunk_ returns, the port is closed
-automatically, and the values returned by _thunk_ are returned.
+The file is opened for input or output using any file options supplied
+in _opt_. While _thunk_ runs, the opened input or output port becomes
+the current input or output port, respectively. When _thunk_ returns,
+the port is closed automatically, and the values returned by _thunk_
+are returned.
 
 NOTE: _opt_ will be passed to `open-input-file` or
 `open-output-file`.
