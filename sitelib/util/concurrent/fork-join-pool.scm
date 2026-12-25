@@ -53,6 +53,7 @@
 	    (record builder)
 	    (srfi :1 lists)
 	    (srfi :18 multithreading)
+	    (only (sagittarius threads) with-locking-mutex)
 	    (srfi :19 time)
 	    (srfi :27 random-bits)
 	    (srfi :39 parameters)
@@ -163,7 +164,9 @@
 	  thread-count		  ;; # of worker threads
 	  idle-count		  ;; # of idle threads
 	  parameter
-	  lock)
+	  lock
+	  (mutable pending)
+	  completed)
   (protocol (lambda (p)
 	      (lambda ((n (or integer? fork-join-pool-parameters?)))
 		(define parameter
@@ -178,7 +181,9 @@
 		   (make-atomic-fixnum 0)
 		   (make-atomic-fixnum 0)
 		   parameter
-		   (make-mutex))))))
+		   (make-mutex)
+		   0
+		   (make-condition-variable))))))
 
 (define (fork-join-pool-keep-alive pool)
   (fork-join-pool-parameters-keep-alive (fork-join-pool-parameter pool)))
@@ -199,23 +204,37 @@
   (atomic-fixnum-dec! (fork-join-pool-idle-count pool)))
 
 (define (fork-join-pool-push-task! pool task)
+  (define lock (fork-join-pool-lock pool))
+  (define (tracked-task)
+    (dynamic-wind
+      (lambda () #f)
+      task
+      (lambda ()
+	(with-locking-mutex lock
+	  (lambda ()
+	    (fork-join-pool-pending-set! pool (- (fork-join-pool-pending pool) 1))
+	    (when (zero? (fork-join-pool-pending pool))
+	      (condition-variable-broadcast! (fork-join-pool-completed pool))))))))
   (define (push-task! task)
     (worker-queue-put! (fork-join-pool-worker-queue pool) task)
     (fork-join-pool-signal-work! pool))
-  (unless (fork-join-pool-available? pool)
-    (assertion-violation 'fork-join-pool-push-task!
-			 "The pool is shutdown" pool))
   (unless (procedure? task)
     (assertion-violation 'fork-join-pool-push-task! "Task must be a procedure"
 			 task))
-  (cond ((*current-worker*) =>
-	 (lambda (worker)
-	   (let ((worker-pool (car worker))
-		 (wq (cdr worker)))
-	     (if (eq? pool worker-pool)
-		 (worker-queue-put! wq task)
-		 (push-task! task)))))
-	(else (push-task! task))))
+  (with-locking-mutex lock
+    (lambda ()
+      (unless (fork-join-pool-available? pool)
+	(assertion-violation 'fork-join-pool-push-task!
+			     "The pool is shutdown" pool))
+      (fork-join-pool-pending-set! pool (+ (fork-join-pool-pending pool) 1))
+      (cond ((*current-worker*) =>
+	     (lambda (worker)
+	       (let ((worker-pool (car worker))
+		     (wq (cdr worker)))
+		 (if (eq? pool worker-pool)
+		     (worker-queue-put! wq tracked-task)
+		     (push-task! tracked-task)))))
+	    (else (push-task! tracked-task))))))
 
 (define (fork-join-pool-signal-work! pool)
   (define max-threads (fork-join-pool-max-threads pool))
@@ -252,6 +271,8 @@
 	  (else (loop (+ i 1))))))
   (mutex-lock! lock)
   (search! pool (fork-join-pool-worker-queues pool))
+  (when (worker-queue-shutdown? (fork-join-pool-worker-queue pool))
+    (worker-queue-shutdown! wq))
   (mutex-unlock! lock))
 
 (define (fork-join-pool-deregister-worker pool wq)
@@ -318,7 +339,7 @@
 	 (fork-join-pool-run-worker pool wq))
 	(else (fork-join-pool-idle-count-dec! pool))))
   
-;; waits all worker queue to be empty
+;; Includes tasks between dequeue and completion, and nested submissions.
 (define (fork-join-pool-wait-all! pool . maybe-timeout)
   (define (get-timeout v)
     (cond ((integer? v) (add-duration (current-time) (duration:of-millis v)))
@@ -326,24 +347,25 @@
 	  (else #f)))
   (define timeout (and (not (null? maybe-timeout))
 		       (get-timeout (car maybe-timeout))))
-  (define queues
-    (filter values (vector->list (fork-join-pool-worker-queues pool))))
-  (define queue (fork-join-pool-worker-queue pool))
-  
-  (let loop ((l (cons queue queues)))
-    (cond ((null? l))
-	  ((zero? (worker-queue-size (car l))) (loop (cdr l)))
-	  ((and timeout (time<=? timeout (current-time))) #f)
+  (define lock (fork-join-pool-lock pool))
+  (let loop ()
+    (mutex-lock! lock)
+    (cond ((zero? (fork-join-pool-pending pool))
+	   (mutex-unlock! lock)
+	   #t)
+	  ((and timeout (time<=? timeout (current-time)))
+	   (mutex-unlock! lock)
+	   #f)
 	  (else
-	   (if timeout
-	       (thread-sleep! timeout)
-	       (thread-yield!))
-	   (loop l)))))
+	   (mutex-unlock! lock (fork-join-pool-completed pool) timeout)
+	   (loop)))))
 
 (define (fork-join-pool-shutdown! pool)
-  (worker-queue-shutdown! (fork-join-pool-worker-queue pool))
-  (for-each worker-queue-shutdown!
-	    (filter values (vector->list (fork-join-pool-worker-queues pool)))))
+  (with-locking-mutex (fork-join-pool-lock pool)
+    (lambda ()
+      (worker-queue-shutdown! (fork-join-pool-worker-queue pool))
+      (for-each worker-queue-shutdown!
+		(filter values (vector->list (fork-join-pool-worker-queues pool)))))))
 
 (define (fork-join-pool-available? pool)
   (not (worker-queue-shutdown? (fork-join-pool-worker-queue pool))))

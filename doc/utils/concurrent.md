@@ -598,11 +598,9 @@ calling thread and may not return if there's a task which hanged.
 Optional argument _timeout_ specifies the timeout. It can be either
 an integer represents milliseconds or absolute time.
 
-The procedure returns `#t` if all the core threads are freed.
-otherwise `#f`. (e.g. timeout)
-
-NOTE: At this moment, this procedure doesn't guarantee the tasks are finished,
-if it's running on a spawned thread.
+The procedure returns `#t` when all submitted tasks have finished, including
+executing tasks and tasks they submit to the same pool. It returns `#f` on
+timeout. New submissions after it returns are not covered by this wait.
 
 ###### [!Function] `fork-join-pool-shutdown!` _fork-join-pool_
 

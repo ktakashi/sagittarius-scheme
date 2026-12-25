@@ -127,4 +127,29 @@ _service_.
 This is a convenient procedure to make a socket from the options instead
 of let user dispatch manually.
 
+###### [!Function] `make-socket-selector` :optional _hard-timeout_ _error-reporter_
 
+Returns two values: a callable selector and a termination procedure.
+Calling the selector with a socket, callback, and optional timeout registers
+the socket. The callback receives the socket, an error or `#f`, and a retry
+procedure. Retry optionally accepts a replacement timeout.
+
+Termination prevents new registrations and cancels pending callbacks.
+A retry during or after termination returns `#f` instead of registering.
+Direct registration on a stopping selector raises an assertion violation.
+Cancelled sockets remain owned by the caller and can be retrieved with
+`socket-selector-clear!`.
+
+Termination is idempotent and safe for concurrent callers. It waits for the
+polling thread and callback dispatch to exit before closing native resources.
+When invoked inside a selector callback or its error reporter, termination
+is initiated without waiting for that same thread; a later external call
+waits for completion. Callbacks must therefore return for termination to finish.
+If termination fails, external callers receive the coordinator thread's
+exception, including on subsequent calls; failure is not reported as completion.
+
+###### [!Function] `socket-selector-clear!` _selector_
+
+Removes and returns the registered sockets without closing them. After
+termination it also returns sockets whose pending callbacks or retries were
+cancelled. Do not clear while polling or termination is still in progress.

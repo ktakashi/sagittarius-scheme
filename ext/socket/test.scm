@@ -484,6 +484,24 @@
 	  (else (test-assert "unexpected condition" #f)))
   (make-client-socket "localhost" "123456789"))
 
+(print "Testing explicit selector interruption during registration")
+(let ((listener (make-server-socket "0")))
+  (do ((i 0 (+ i 1))) ((= i 20))
+    (let* ((selector (make-socket-selector))
+	   (waiter (thread-start!
+		    (make-thread
+		     (lambda ()
+		       (socket-selector-wait! selector default-selector-timeout-usec)
+		       #t)))))
+      (wait-until/timeout "selector entered native wait" 5 0.001
+	(lambda () (socket-selector-waiting? selector)))
+      (socket-selector-add! selector listener)
+      (socket-selector-interrupt! selector)
+      (test-eqv "explicit interrupt is not consumed by registration retry"
+		#t (thread-join! waiter 1 #f))
+      (close-socket-selector! selector)))
+  (socket-close listener))
+
 (print "Testing socket-selector (client)")
 (let ()
   (define server (make-server-socket "0"))
