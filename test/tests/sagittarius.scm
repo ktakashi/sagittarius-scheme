@@ -2529,4 +2529,49 @@
   (check-transient make-weak-eq-hashtable weak-hashtable-ref
 		   weak-hashtable-set! weak-hashtable-copy))
 
+;; negative expt issue
+;; from R6RS test suite :)
+(define (good-enough? x y)
+  ;; relative error should be with 0.1%, but greater
+  ;; relative error is allowed when the expected value
+  ;; is near zero.
+  (cond ((not (number? x)) #f)
+        ((not (number? y)) #f)
+        ((or (not (real? x))
+             (not (real? y)))
+         (and (good-enough? (real-part x) (real-part	y))
+              (good-enough? (imag-part x) (imag-part	y))))
+        ((infinite? x)
+         (=	x (* 2.0 y)))
+        ((infinite? y)
+         (= (* 2.0 x) y))
+        ((nan? y)
+         (nan? x))
+        ((> (magnitude y) 1e-6)
+         (< (/ (magnitude (- x y))
+               (magnitude y))
+            1e-3))
+        (else
+         (< (magnitude (- x y)) 1e-6))))
+(define-syntax test-approx
+  (syntax-rules ()
+    ((_ expected value) (test-approx 'value expected value))
+    ((_ name expected value)
+     (test-assert name (good-enough? expected value)))))
+
+(test-approx 0.981933 (expt 1.2 -0.1))
+(test-approx 0.833333 (expt 1.2 -1.0))
+(test-approx -0.833333 (expt -1.2 -1.0))
+
+(test-approx 0.999999999 (expt 1.024 -0.00000004))
+(test-approx 0.999762862 (expt 1.024 -0.01))
+(test-approx 1 (expt 1 -0.1))
+(test-approx 0.981933044 (expt 1.2 -0.1))
+(test-approx 0.833333333 (expt 1.2 -1))
+(test-approx 0.833333333 (expt 1.2 -1.0))
+(test-approx 2.44140625e-16 (expt 20 -12.0))
+(test-approx 2.44140625e-16 (expt 20.0 -12.0))
+(test-approx 0.049701352 (expt 12.2 -1.2))
+(test-approx 0.006718624 (expt 12.2 -2.0))
+
 (test-end)
