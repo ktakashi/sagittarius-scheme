@@ -1,8 +1,14 @@
 #!read-macro=sagittarius/bv-string
 (import (rnrs)
+	(clos user)
 	(net server)
 	(net socket)
 	(sagittarius object)
+	(sagittarius sandbox)
+	(only (sagittarius threads) with-locking-mutex)
+	(prefix (only (sagittarius tls-socket)
+		      tls-socket-accept tls-server-socket-handshake
+		      tls-socket-raw-socket) native:)
 	(sagittarius)
 	(sagittarius crypto keys)
 	(util concurrent)
@@ -25,6 +31,221 @@
       (cond ((zero? (fork-join-pool-thread-count pool)) #t)
 	    ((time>=? (current-time) deadline) #f)
 	    (else (thread-yield!) (loop))))))
+
+(define-class <shutdown-test-server> (<simple-server>) ())
+(define-method on-server-stop! ((server <shutdown-test-server>) . args)
+  (server-stop! server)
+  (shared-queue-put! (server-context server) (cons (wait-server-stop! server 0) args)))
+
+(print "incomplete TLS handshakes during shutdown")
+(let ((accept native:tls-socket-accept)
+      (handshake native:tls-server-socket-handshake)
+      (accepted (make-shared-queue))
+      (handshaking (make-shared-queue))
+      (handled (make-shared-queue))
+      (stops (make-shared-queue)))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(sagittarius tls-socket) (tls-socket-accept socket . args)
+       (let ((client (apply accept socket args)))
+	 (shared-queue-put! accepted (list client args (current-thread)))
+	 client))
+     (define-in-sandbox '(sagittarius tls-socket) (tls-server-socket-handshake socket)
+       (shared-queue-put! handshaking (list socket (current-thread)))
+       (handshake socket))
+     (let ((server
+	    (make-simple-server "0"
+	      (lambda (server socket) (shared-queue-put! handled socket))
+	      :server-class <shutdown-test-server> :context stops
+	      :config (make-server-config :secure? #t :grace-period 0
+		       :max-thread 1 :shutdown-port "0"
+		       :exception-handler (lambda args #t)))))
+       (server-start! server :background #t)
+       (let* ((listeners (~ server 'server-sockets))
+	      (shutdown (~ server 'stopper-socket))
+	      (client (make-client-socket "127.0.0.1" (server-port server)))
+	      (first (shared-queue-get! accepted 5))
+	      (active (shared-queue-get! handshaking 5))
+	      (second-client (make-client-socket "127.0.0.1" (server-port server)))
+	      (second (shared-queue-get! accepted 5)))
+	 (test-equal "TLS acceptance explicitly defers handshake" '(:handshake #f)
+		     (cadr first))
+	 (test-assert "handshake does not run on the selector actor"
+		      (not (eq? (caddr first) (cadr active))))
+	 (with-locking-mutex (~ server 'lifecycle-lock)
+	   (lambda ()
+	     (test-assert "active handshake was tracked before entering native TLS"
+			  (future? (hashtable-ref (~ server 'connections) (car active) #f)))
+	     (test-assert "queued handshake is owned before worker execution"
+			  (hashtable-contains? (~ server 'connections) (car second)))))
+	 (let ((stoppers (map (lambda (i)
+			       (thread-start!
+				(make-thread (lambda () (server-stop! server) #t))))
+			     '(1 2))))
+	   (test-equal "zero-grace stop cancels incomplete and queued TLS handshakes"
+		       '(#t #t)
+		       (map (lambda (thread) (thread-join! thread 5 'blocked)) stoppers))
+	   ;; Release peers even if this regression fails on a broken implementation.
+	   (socket-shutdown client SHUT_RDWR)
+	   (socket-close client)
+	   (socket-shutdown second-client SHUT_RDWR)
+	   (socket-close second-client))
+	 (test-assert "TLS shutdown reaches stopped state" (server-stopped? server))
+	 (test-assert "accepted TLS wrappers are closed"
+		      (and (socket-closed? (car first)) (socket-closed? (car second))))
+	 (test-assert "listeners and shutdown listener are closed"
+		      (and (for-all socket-closed? listeners) (socket-closed? shutdown)))
+	 (test-eqv "all accepted TLS ownership is released" 0
+		   (hashtable-size (~ server 'connections)))
+	 (test-eqv "incomplete peers never reach application handlers" #f
+		   (shared-queue-get! handled 0 #f))
+	 (test-eqv "queued handshake never starts after stopping" #f
+		   (shared-queue-get! handshaking 0 #f))
+	 (test-assert "TLS handshake workers exit" (pool-stopped? (~ server 'fork-join-pool)))
+	 (test-equal "TLS stop hook can observe completion and runs once"
+		     '(#t) (shared-queue-get! stops 5))
+	 (test-eqv "no duplicate TLS stop hook" #f (shared-queue-get! stops 0 #f)))))))
+
+(print "TLS handshake completion racing shutdown")
+(let ((handshake native:tls-server-socket-handshake)
+      (raw-socket native:tls-socket-raw-socket)
+      (completed (make-shared-queue))
+      (release (make-shared-queue))
+      (cancelled (make-shared-queue))
+      (handled (make-shared-queue)))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(sagittarius tls-socket) (tls-server-socket-handshake socket)
+       (let ((result (handshake socket)))
+	 (shared-queue-put! completed socket)
+	 (shared-queue-get! release 5)
+	 result))
+     (define-in-sandbox '(sagittarius tls-socket) (tls-socket-raw-socket socket)
+       (shared-queue-put! cancelled #t)
+       (raw-socket socket))
+     (let ((server
+	    (make-simple-server "0"
+	      (lambda (server socket) (shared-queue-put! handled socket))
+	      :config (make-server-config :secure? #t :grace-period 0
+		       :exception-handler (lambda args #t)))))
+       (server-start! server :background #t)
+       (let* ((connector
+	       (thread-start!
+		(make-thread (lambda () (make-client-tls-socket "127.0.0.1" (server-port server))))))
+	      (accepted (shared-queue-get! completed 5))
+	      (client (thread-join! connector 5 #f)))
+	 (let ((stopper (thread-start! (make-thread (lambda () (server-stop! server) #t)))))
+	   (test-eqv "shutdown reaches handshake transport cancellation" #t
+		     (shared-queue-get! cancelled 5 #f))
+	   (test-eqv "shutdown waits for the handshake task to release TLS state"
+		     'pending (thread-join! stopper 0 'pending))
+	   (test-assert "TLS state remains allocated until the handshake returns"
+			(not (socket-closed? accepted)))
+	   (shared-queue-put! release #t)
+	   (test-eqv "shutdown finishes after racing handshake returns" #t
+		     (thread-join! stopper 5 'blocked)))
+	 (test-assert "racing completed handshake is closed" (socket-closed? accepted))
+	 (test-eqv "completed handshake cannot dispatch after stopping" #f
+		   (shared-queue-get! handled 0 #f))
+	 (test-eqv "completed handshake leaves no owned connection" 0
+		   (hashtable-size (~ server 'connections)))
+	 (test-assert "racing handshake workers exit" (pool-stopped? (~ server 'fork-join-pool)))
+	 (socket-close client))))))
+
+(print "selector reporter initiated server shutdown")
+(let ((clear socket-selector-clear!)
+      (reported (make-shared-queue))
+      (release (make-shared-queue))
+      (cleared (make-shared-queue))
+      (stops (make-shared-queue)))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(sagittarius tls-socket) (tls-socket-accept socket . args)
+       (error 'server-test "injected selector accept error"))
+     (define-in-sandbox '(net socket) (socket-selector-clear! selector)
+       (shared-queue-put! cleared (current-thread))
+       (clear selector))
+     (let ((server
+	    (make-simple-server "0" (lambda (server socket) #t)
+	      :server-class <shutdown-test-server> :context stops
+	      :config
+	      (make-server-config :secure? #t :grace-period 0
+		:exception-handler
+		(lambda (server event e)
+		  (server-stop! server)
+		  (shared-queue-put! reported
+		    (list event (condition-message e) (current-thread)))
+		  (shared-queue-get! release 5))))))
+       (server-start! server :background #t)
+       (let* ((client (make-client-socket "127.0.0.1" (server-port server)))
+	      (report (shared-queue-get! reported 5))
+	      (stoppers (map (lambda (i)
+			       (thread-start!
+				(make-thread (lambda () (server-stop! server) #t))))
+			     '(1 2))))
+	 (test-equal "selector error handler returns from server-stop!"
+		     '(on-read "injected selector accept error") (list-head report 2))
+	 (test-equal "external stop callers wait for the reporting actor"
+		     '(pending pending)
+		     (map (lambda (thread) (thread-join! thread 0 'pending)) stoppers))
+	 (test-eqv "server is not stopped before reporter returns" #f (server-stopped? server))
+	 (test-eqv "wait-server-stop! remains pending before teardown" #f
+		   (wait-server-stop! server 0))
+	 (test-eqv "selector clear cannot run ahead of termination barrier" #f
+		   (shared-queue-get! cleared 0 #f))
+	 (shared-queue-put! release #t)
+	 (test-equal "all external stop callers observe completed teardown" '(#t #t)
+		     (map (lambda (thread) (thread-join! thread 5 'blocked)) stoppers))
+	 (test-assert "reporter initiated shutdown publishes completion" (wait-server-stop! server 5))
+	 (test-assert "reporter initiated shutdown reaches stopped" (server-stopped? server))
+	 (test-assert "selector clear executes outside the reporter thread"
+		      (not (eq? (caddr report) (shared-queue-get! cleared 5))))
+	 (test-eqv "selector cleanup runs exactly once" #f (shared-queue-get! cleared 0 #f))
+	 (test-equal "server hook can reenter stop and observe completion"
+		     '(#t) (shared-queue-get! stops 5))
+	 (server-stop! server)
+	 (test-eqv "repeated stop cannot rerun hook" #f (shared-queue-get! stops 0 #f))
+	 (test-assert "reporter shutdown workers exit" (pool-stopped? (~ server 'fork-join-pool)))
+	 (socket-close client))))))
+
+(print "shared server teardown failure")
+(let ((clear socket-selector-clear!)
+      (entered (make-shared-queue))
+      (release (make-shared-queue))
+      (attempts 0))
+  (with-sandbox
+   (lambda ()
+     (define-in-sandbox '(net socket) (socket-selector-clear! selector)
+       (let ((sockets (clear selector)))
+	 (set! attempts (+ attempts 1))
+	 (shared-queue-put! entered #t)
+	 (shared-queue-get! release 5)
+	 (error 'server-test "injected server teardown failure")))
+     (let ((server (make-simple-server "0" (lambda (server socket) #t)
+		      :config (make-server-config :grace-period 0))))
+       (define (stop-result)
+	 (guard (e ((uncaught-exception? e)
+		   (condition-message (uncaught-exception-reason e))))
+	   (server-stop! server)
+	   'unexpected-success))
+       (server-start! server :background #t)
+       (let ((first (thread-start! (make-thread stop-result))))
+	 (shared-queue-get! entered 5)
+	 (let ((second (thread-start! (make-thread stop-result))))
+	   (shared-queue-put! release #t)
+	   (test-equal "all stop callers observe the same teardown failure"
+		       '("injected server teardown failure" "injected server teardown failure")
+		       (map (lambda (thread) (thread-join! thread 5 'blocked))
+			    (list first second)))))
+       (test-error "wait-server-stop! propagates teardown failure"
+		   (lambda (e) (and (message-condition? e)
+				    (string=? "injected server teardown failure" (condition-message e))))
+		   (wait-server-stop! server 5))
+       (test-equal "repeated stop preserves failure" "injected server teardown failure" (stop-result))
+       (test-eqv "failed cleanup is not repeated" 1 attempts)
+       (test-eqv "failed cleanup is not reported as stopped" #f (server-stopped? server))
+       (test-assert "failed teardown still shut down its workers"
+		    (pool-stopped? (~ server 'fork-join-pool)))))))
 
 (let ((entered (make-shared-queue))
       (release (make-shared-queue))
