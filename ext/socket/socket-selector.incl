@@ -24,6 +24,7 @@ static int duplicate_socket(SgSocket *socket, SgObject sockets)
 
 static int register_socket_context(void *context, SgObject slot);
 static void unregister_socket_context(void *context, SgSocket *socket);
+static void notify_stop(void *context);
 
 static int register_socket(SgSocketSelector *selector, SgObject slot)
 {
@@ -269,13 +270,9 @@ SgObject Sg_SocketSelectorAdd(SgSocketSelector *selector,
 
       if (selector->waiting && !selector->retry) {
 	selector->retry = TRUE;
-	/* Interrupt may raise an error, so unlock here */
-	Sg_ReleaseWriteLock(&selector->rw_lock);
-	/* fprintf(stderr, "interrupted\n"); */
-	Sg_SocketSelectorInterrupt(selector);
-      } else {
-	Sg_ReleaseWriteLock(&selector->rw_lock);
+	notify_stop(selector->context);
       }
+      Sg_ReleaseWriteLock(&selector->rw_lock);
     }
   }
   return SG_OBJ(selector);
@@ -329,6 +326,14 @@ static struct timespec * update_timeout(SgSocketSelector *selector,
     }
   }
   return r;
+}
+
+static void finish_wait(SgSocketSelector *selector)
+{
+  Sg_LockMutex(&selector->lock);
+  selector->waiting = FALSE;
+  Sg_NotifyAll(&selector->cv);
+  Sg_UnlockMutex(&selector->lock);
 }
 
 SgObject Sg_SocketSelectorWait(SgSocketSelector *selector, SgObject timeout)
@@ -393,13 +398,18 @@ SgObject Sg_SocketSelectorWait(SgSocketSelector *selector, SgObject timeout)
   /* fprintf(stderr, "\n"); */
   
   Sg_ReleaseWriteLock(&selector->rw_lock);
-  r = selector_wait(selector, sockets, context, n, sp);
+  SG_UNWIND_PROTECT {
+    r = selector_wait(selector, sockets, context, n, sp);
+  } SG_WHEN_ERROR {
+    Sg_AcquireWriteLock(&selector->rw_lock);
+    selector->retry = FALSE;
+    finish_wait(selector);
+    Sg_ReleaseWriteLock(&selector->rw_lock);
+    SG_NEXT_HANDLER;
+  } SG_END_PROTECT;
   Sg_AcquireWriteLock(&selector->rw_lock);
 
-  Sg_LockMutex(&selector->lock);
-  selector->waiting = FALSE;
-  Sg_NotifyAll(&selector->cv);
-  Sg_UnlockMutex(&selector->lock);
+  finish_wait(selector);
   
   /* Save current time */
   Sg_GetTimeOfDay(&sec, &usec);
@@ -449,9 +459,22 @@ int Sg_SocketSelectorWaitingP(SgSocketSelector *selector)
   return selector->waiting;
 }
 
-static void notify_stop(void *context);
 static void before_cleanup(void *context);
 static void cleanup_selector(void *context);
+
+SgObject Sg_SocketSelectorInterrupt(SgSocketSelector *selector)
+{
+  Sg_AcquireWriteLock(&selector->rw_lock);
+  if (Sg_SocketSelectorClosedP(selector)) {
+    Sg_ReleaseWriteLock(&selector->rw_lock);
+    Sg_Error(UC("Socket selector is closed: %A"), selector);
+  }
+  /* Explicit interruption must not be consumed by an add-triggered retry. */
+  selector->retry = FALSE;
+  notify_stop(selector->context);
+  Sg_ReleaseWriteLock(&selector->rw_lock);
+  return SG_OBJ(selector);
+}
 
 void Sg_CloseSocketSelector(SgSocketSelector *selector)
 {

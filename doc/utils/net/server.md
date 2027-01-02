@@ -142,6 +142,12 @@ impossible to restart the server.
 
 Stops the given _server_.
 
+Stops accepting connections and lets executing handlers finish within the
+configured grace period. Selector polling and dispatch stop before their
+native resources are closed. Remaining non-detached connections are then
+closed and the worker pool is shut down. A handler that outlives the grace
+period cannot re-register its connection.
+
 The rest of keywords are passed to `on-server-stop!`.
 
 
@@ -238,8 +244,9 @@ _private-key_
   anonymously, means no signature is sent.
 
 _grace-period_
-: When the server is requested to stop, then the working pool and
-  wait for this period of time. Default 100 (milliseconds)
+: Maximum time to wait for queued and executing handlers during shutdown.
+  Default 100 (milliseconds). After this period remaining connections are
+  closed; arbitrary application code is not forcibly terminated.
   
 _alpn_
 : ALPN of the server. This is only meaningful for TLS server.
