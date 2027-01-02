@@ -2694,26 +2694,27 @@ static SgObject expt_body(SgObject x, SgObject y)
       if (SG_REALP(x)) {
 	double n = SG_FLONUM_VALUE(y);
 	double m = Sg_GetDouble(x);
-	if (n < 0 && !Sg_IntegerP(x)) {
+	if (isinf(n)) goto flexpt;
+	if (m < 0 && !Sg_IntegerP(y)) {
 	  /* x^y = exp(y * log(x)) = exp(y*log(|x|))*exp(y*arg(x)*i) */
 	  double mag = exp(n * log(-m));
 	  return Sg_MakeComplex(Sg_MakeFlonum(mag * cos_pi(n)),
 				Sg_MakeFlonum(mag * sin_pi(n)));
-	} else {
-	  /* To avoid libm difference, when m is nagative 0,
-	     we flip to positive.
-	     i.e. NetBSD uses different strategy. 
-	     
-	     NOTE: this makes (expt -0.0 -3.1) returns +inf.0
-	           while (expt -0.0 -3) returns -inf.0.
-		   if we want to respect sign, then we might
-		   need to return -inf.0 in case the x is -0.0. 
-		   though, this diverse from other implementations
-		   which simply uses pow for flonums
-	  */
-	  if (m == -0.0) m = fabs(m);
-	  return Sg_MakeFlonum(pow(m, n));
 	}
+      flexpt:
+	/* To avoid libm difference, when m is nagative 0,
+	   we flip to positive.
+	   i.e. NetBSD uses different strategy. 
+	   
+	   NOTE: this makes (expt -0.0 -3.1) returns +inf.0
+	         while (expt -0.0 -3) returns -inf.0.
+		 if we want to respect sign, then we might
+		 need to return -inf.0 in case the x is -0.0. 
+		 though, this diverse from other implementations
+		 which simply uses pow for flonums
+	*/
+	if (m == -0.0) m = fabs(m);
+	return Sg_MakeFlonum(pow(m, n));
       }
       else return Sg_Exp(Sg_Mul(y, Sg_Log(x)));
     } else {
